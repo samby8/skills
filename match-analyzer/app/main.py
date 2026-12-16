@@ -24,7 +24,7 @@ PASSWORD = os.environ.get("APP_PASSWORD", "")
 STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Match Analyzer")
-_lock = threading.Lock()
+_lock = threading.RLock()
 _stop: dict[str, threading.Event] = {}
 
 
@@ -80,10 +80,21 @@ def save(job: dict) -> None:
 
 
 def update(jid: str, **kw) -> dict:
-    job = load(jid)  # raises if the job was deleted meanwhile
-    job.update(kw)
-    save(job)
-    return job
+    with _lock:
+        job = load(jid)  # raises if the job was deleted meanwhile
+        job.update(kw)
+        save(job)
+        return job
+
+
+def add_notes(jid: str, new: list, **kw) -> dict:
+    """Append notes under the lock so concurrent writers never drop each other's changes."""
+    with _lock:
+        job = load(jid)
+        job["notes"] = sorted(job["notes"] + new, key=lambda n: n["sec"])
+        job.update(kw)
+        save(job)
+        return job
 
 
 def parse_t(v: str) -> Optional[float]:
@@ -137,21 +148,26 @@ def run(jid: str) -> None:
                 break
             update(jid, message=f"أشاهد {az.fmt(part[0])} حتى {az.fmt(part[-1])} (دفعة {i + 1} من {len(batches)})")
             frames = [az.frame(play, x) for x in part]
-            job = load(jid)
-            prev = "\n".join(f"{az.fmt(n['sec'])} {n['title']}" for n in job["notes"][-3:])
+            prev = "\n".join(f"{az.fmt(n['sec'])} {n['title']}" for n in load(jid)["notes"][-3:])
+            errors = load(jid).get("errors", [])
             try:
                 new = az.analyze_batch(ctx, part, frames, prev)
-            except Exception as e:  # keep going with the next batch
+            except Exception as e:  # keep going with the next batch, but record why
                 new = []
-                job.setdefault("errors", []).append(f"{az.fmt(part[0])}: {e}")
-            job = load(jid)
-            job["notes"] = sorted(job["notes"] + new, key=lambda n: n["sec"])
-            job["done"] = i + 1
-            save(job)
+                errors = errors + [f"{az.fmt(part[0])}: {e}"]
+            add_notes(jid, new, done=i + 1, errors=errors)
 
         job = load(jid)
-        msg = "توقف التحليل." if stop.is_set() else f"انتهى التحليل: {len(job['notes'])} ملاحظة."
-        update(jid, status="done", message=msg)
+        failed, total = len(job.get("errors", [])), job["total"]
+        if stop.is_set():
+            update(jid, status="done", message="توقف التحليل.")
+        elif total and failed == total:
+            update(jid, status="error", message=f"فشلت كل دفعات التحليل. أول خطأ: {job['errors'][0]}")
+        elif failed:
+            update(jid, status="done", message=f"انتهى التحليل: {len(job['notes'])} ملاحظة. "
+                                               f"تعذّر تحليل {failed} من {total} دفعة: {job['errors'][0]}")
+        else:
+            update(jid, status="done", message=f"انتهى التحليل: {len(job['notes'])} ملاحظة.")
     except HTTPException:
         pass  # job deleted while running
     except Exception as e:
@@ -261,9 +277,7 @@ def ask(jid: str, body: AskBody):
     except Exception as e:
         raise HTTPException(502, f"تعذّرت الإجابة: {e}")
     note["sec"] = body.t
-    job = load(jid)
-    job["notes"] = sorted(job["notes"] + [note], key=lambda n: n["sec"])
-    save(job)
+    add_notes(jid, [note])
     return note
 
 
