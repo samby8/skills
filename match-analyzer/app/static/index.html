@@ -168,11 +168,11 @@ drop.onclick=()=>file.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};drop.ondragleave=()=>drop.classList.remove('on');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');if(e.dataTransfer.files[0])pick(e.dataTransfer.files[0])};
 file.onchange=()=>{if(file.files[0])pick(file.files[0])};
-function pick(f){picked=f;$('fname').textContent=f.name+' · '+(f.size/1048576).toFixed(0)+' MB';$('url').value=''}
+function pick(f){picked=f;clearTimeout(ptimer);pseq++;$('probe').textContent='';$('fname').textContent=f.name+' · '+(f.size/1048576).toFixed(0)+' MB';$('url').value=''}
 const TAG={ok:'رابط مباشر',cookies:'يحتاج إعداد',export:'نزّل وارفع',try:'تجريبي'};
 let ptimer=null,pseq=0;
 $('url').oninput=()=>{
-  const v=$('url').value.trim();clearTimeout(ptimer);const pr=$('probe');pr.className='ph';pr.textContent='';
+  const v=$('url').value.trim();clearTimeout(ptimer);pseq++;const pr=$('probe');pr.className='ph';pr.textContent='';
   if(!v)return;picked=null;$('fname').textContent='MP4 أو MOV أو WebM.';
   if(!/^https?:\/\//.test(v)){pr.className='bad';pr.textContent='الرابط يجب أن يبدأ بـ https://';return}
   ptimer=setTimeout(async()=>{const my=++pseq;pr.textContent='أفحص الرابط...';
@@ -198,7 +198,7 @@ $('go').onclick=()=>{
   x.upload.onprogress=e=>{if(e.lengthComputable)$('upbar').style.width=(e.loaded/e.total*100)+'%'};
   x.onload=()=>{$('go').disabled=false;$('up').classList.remove('show');let j={};try{j=JSON.parse(x.responseText)}catch(e){}
     if(x.status>=300){$('newmsg').textContent=j.error||'تعذّر البدء';return}
-    picked=null;$('url').value='';$('probe').textContent='';open(j.id)};
+    picked=null;$('url').value='';clearTimeout(ptimer);pseq++;$('probe').textContent='';open(j.id)};
   x.onerror=()=>{$('go').disabled=false;$('newmsg').textContent='انقطع الاتصال أثناء الرفع.'};
   x.send(fd);
 };

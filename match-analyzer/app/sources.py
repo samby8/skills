@@ -11,7 +11,10 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import shutil
 import socket
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
@@ -70,6 +73,27 @@ def providers_public() -> dict:
             "cookies": bool(cookies_path()), "proxy": bool(os.environ.get("YTDLP_PROXY"))}
 
 
+@contextmanager
+def _ydl(dest_dir: Optional[Path]):
+    """yt-dlp writes the cookie jar back on exit, and the secret file is read-only,
+    so each run gets its own writable copy, removed afterwards."""
+    import yt_dlp
+
+    opts = _opts(dest_dir)
+    tmp = None
+    if cookies_path():
+        fd, tmp = tempfile.mkstemp(prefix="cookies-", suffix=".txt")
+        os.close(fd)
+        shutil.copyfile(cookies_path(), tmp)
+        opts["cookiefile"] = tmp
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            yield ydl
+    finally:
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
+
+
 def _opts(dest_dir: Optional[Path]) -> dict:
     o = {
         "format": (f"best[ext=mp4][height<={MAX_HEIGHT}]/bestvideo[height<={MAX_HEIGHT}]+bestaudio"
@@ -83,8 +107,6 @@ def _opts(dest_dir: Optional[Path]) -> dict:
     }
     if dest_dir:
         o["outtmpl"] = str(dest_dir / "video.%(ext)s")
-    if cookies_path():
-        o["cookiefile"] = cookies_path()
     if os.environ.get("YTDLP_PROXY"):
         o["proxy"] = os.environ["YTDLP_PROXY"]
     return o
@@ -137,14 +159,12 @@ def check_public(url: str) -> None:
 
 def probe(url: str) -> dict:
     """Check a link without downloading: provider, title, duration."""
-    import yt_dlp
-
     p = provider(url)
     if p["status"] == "export":
         raise SourceError(friendly(url, RuntimeError("")))
     check_public(url)
     try:
-        with yt_dlp.YoutubeDL(_opts(None)) as ydl:
+        with _ydl(None) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as e:
         raise SourceError(friendly(url, e)) from e
@@ -157,14 +177,12 @@ def probe(url: str) -> dict:
 
 
 def download(url: str, dest_dir: Path) -> Path:
-    import yt_dlp
-
     p = provider(url)
     if p["status"] == "export":
         raise SourceError(friendly(url, RuntimeError("")))
     check_public(url)
     try:
-        with yt_dlp.YoutubeDL(_opts(dest_dir)) as ydl:
+        with _ydl(dest_dir) as ydl:
             info = ydl.extract_info(url, download=False)
             if info.get("_type") == "playlist":
                 raise SourceError("هذا رابط قائمة تشغيل. الصق رابط فيديو واحد.")
