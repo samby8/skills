@@ -10,6 +10,9 @@ services:
         sync: false
       - key: APP_PASSWORD
         sync: false
+      # Optional, for YouTube and login-gated sites: add a Secret File named cookies.txt in Render.
+      - key: YTDLP_COOKIES
+        value: /etc/secrets/cookies.txt
     disk:
       name: data
       mountPath: /data
