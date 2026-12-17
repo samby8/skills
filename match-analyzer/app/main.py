@@ -281,6 +281,9 @@ class UploadStart(BaseModel):
     size: int
 
 
+_admit = threading.Lock()
+
+
 def _upload_meta(uid: str) -> dict:
     if not uid.isalnum():
         raise HTTPException(404)
@@ -306,15 +309,27 @@ def upload_start(body: UploadStart):
     if body.size > MAX_UPLOAD:
         raise HTTPException(413, f"الملف أكبر من الحد المسموح ({MAX_UPLOAD / 1024 ** 3:.0f} GB). "
                                  "صدّر المباراة بدقة 720p أو 1080p وجرّب مرة أخرى.")
-    free = shutil.disk_usage(DATA).free
-    if body.size + DISK_RESERVE > free:
-        raise HTTPException(507, "لا توجد مساحة كافية على السيرفر الآن لهذا الملف. حاول لاحقاً أو تواصل معنا.")
-    uid = uuid.uuid4().hex
-    d = UPLOADS / uid
-    d.mkdir()
-    (d / "meta.json").write_text(json.dumps({"name": Path(body.name).name[:200], "size": body.size, "ext": ext}))
-    (d / "data").touch()
+    with _admit:  # count space still owed to uploads in progress, so two big uploads can't both fit
+        free = shutil.disk_usage(DATA).free - _pending_bytes()
+        if body.size + DISK_RESERVE > free:
+            raise HTTPException(507, "لا توجد مساحة كافية على السيرفر الآن لهذا الملف. حاول لاحقاً أو تواصل معنا.")
+        uid = uuid.uuid4().hex
+        d = UPLOADS / uid
+        d.mkdir()
+        (d / "meta.json").write_text(json.dumps({"name": Path(body.name).name[:200], "size": body.size, "ext": ext}))
+        (d / "data").touch()
     return {"id": uid, "offset": 0, "chunk": CHUNK}
+
+
+def _pending_bytes() -> int:
+    """Bytes that accepted, unfinished uploads will still write."""
+    total = 0
+    for d in UPLOADS.iterdir():
+        try:
+            total += max(0, json.loads((d / "meta.json").read_text())["size"] - _upload_size(d.name))
+        except (OSError, ValueError, KeyError):
+            pass
+    return total
 
 
 @app.get("/api/uploads/{uid}")
