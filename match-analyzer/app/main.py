@@ -9,6 +9,7 @@ import os
 import secrets
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -25,6 +26,18 @@ DATA.mkdir(parents=True, exist_ok=True)
 PASSWORD = os.environ.get("APP_PASSWORD", "")
 STATIC = Path(__file__).parent / "static"
 
+UPLOADS = DATA / "_uploads"  # not alphanumeric, so never mistaken for a job folder
+UPLOADS.mkdir(exist_ok=True)
+EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}
+MAX_UPLOAD = int(float(os.environ.get("MAX_UPLOAD_GB", "8")) * 1024 ** 3)
+DISK_RESERVE = int(float(os.environ.get("DISK_RESERVE_GB", "1")) * 1024 ** 3)
+CHUNK = 8 * 1024 * 1024  # what the browser sends per request; small enough to retry cheaply
+MAX_CHUNK = 32 * 1024 * 1024
+UPLOAD_TTL = 24 * 3600  # unfinished uploads untouched this long are deleted
+VIDEO_KEEP_DAYS = float(os.environ.get("VIDEO_KEEP_DAYS", "0"))  # 0 = keep videos forever
+# Starter has half a CPU: run a few analyses at a time, queue the rest.
+_slots = threading.BoundedSemaphore(max(1, int(os.environ.get("MAX_PARALLEL_JOBS", "2"))))
+
 app = FastAPI(title="Match Analyzer")
 _lock = threading.RLock()
 _stop: dict[str, threading.Event] = {}
@@ -39,6 +52,33 @@ def _recover() -> None:
             j["status"] = "done" if j.get("notes") else "error"
             j["message"] = "توقف التحليل بسبب إعادة تشغيل السيرفر."
             p.write_text(json.dumps(j, ensure_ascii=False))
+    _cleanup()
+
+
+def _cleanup() -> None:
+    """Drop abandoned uploads and, if VIDEO_KEEP_DAYS is set, old videos (notes and reports stay)."""
+    now = time.time()
+    for d in UPLOADS.iterdir():
+        try:
+            if now - (d / "data").stat().st_mtime > UPLOAD_TTL:
+                shutil.rmtree(d, ignore_errors=True)
+        except FileNotFoundError:
+            if now - d.stat().st_mtime > UPLOAD_TTL:
+                shutil.rmtree(d, ignore_errors=True)
+    if VIDEO_KEEP_DAYS > 0:
+        for p in DATA.glob("*/job.json"):
+            try:
+                j = json.loads(p.read_text())
+            except (OSError, ValueError):
+                continue
+            v = p.parent / (j.get("video") or "")
+            if (j.get("video") and j.get("status") in ("done", "error") and v.is_file()
+                    and now - v.stat().st_mtime > VIDEO_KEEP_DAYS * 86400):
+                v.unlink()
+                with _lock:
+                    j = json.loads(p.read_text())
+                    j["video_deleted"] = True
+                    p.write_text(json.dumps(j, ensure_ascii=False))
 
 
 # ---------- optional password (HTTP Basic, any username) ----------
@@ -115,8 +155,30 @@ def parse_t(v: str) -> Optional[float]:
 
 # ---------- pipeline ----------
 
+def add_usage(jid: str, u: dict) -> None:
+    with _lock:
+        job = load(jid)
+        t = job.get("usage") or {"input_tokens": 0, "output_tokens": 0, "usd": 0.0}
+        for k in t:
+            t[k] = round(t[k] + u.get(k, 0), 4)
+        job["usage"] = t
+        save(job)
+
+
 def run(jid: str) -> None:
     stop = _stop.setdefault(jid, threading.Event())
+    with _slots:
+        if not stop.is_set():
+            _run(jid, stop)
+        else:
+            try:
+                update(jid, status="done", message="توقف التحليل.")
+            except HTTPException:
+                pass
+    _stop.pop(jid, None)
+
+
+def _run(jid: str, stop: threading.Event) -> None:
     d = jdir(jid)
     try:
         job = load(jid)
@@ -153,7 +215,8 @@ def run(jid: str) -> None:
             prev = "\n".join(f"{az.fmt(n['sec'])} {n['title']}" for n in load(jid)["notes"][-3:])
             errors = load(jid).get("errors", [])
             try:
-                new = az.analyze_batch(ctx, part, frames, prev)
+                new, usage = az.analyze_batch(ctx, part, frames, prev)
+                add_usage(jid, usage)
             except Exception as e:  # keep going with the next batch, but record why
                 new = []
                 errors = errors + [f"{az.fmt(part[0])}: {e}"]
@@ -182,8 +245,6 @@ def run(jid: str) -> None:
             update(jid, status="error", message=f"تعذّر التحليل: {e}")
         except HTTPException:
             pass
-    finally:
-        _stop.pop(jid, None)
 
 
 # ---------- API ----------
@@ -213,32 +274,122 @@ def probe(body: ProbeBody):
         raise HTTPException(422, str(e))
 
 
+# ---------- resumable upload: the browser sends the file in small pieces and can resume ----------
+
+class UploadStart(BaseModel):
+    name: str
+    size: int
+
+
+def _upload_meta(uid: str) -> dict:
+    if not uid.isalnum():
+        raise HTTPException(404)
+    p = UPLOADS / uid / "meta.json"
+    if not p.exists():
+        raise HTTPException(404, "انتهت صلاحية الرفع، ابدأ من جديد")
+    return json.loads(p.read_text())
+
+
+def _upload_size(uid: str) -> int:
+    f = UPLOADS / uid / "data"
+    return f.stat().st_size if f.exists() else 0
+
+
+@app.post("/api/uploads")
+def upload_start(body: UploadStart):
+    _cleanup()
+    ext = Path(body.name).suffix.lower()
+    if ext not in EXTS:
+        raise HTTPException(400, "صيغة الملف غير مدعومة. استخدم MP4 أو MOV أو WebM أو MKV.")
+    if body.size <= 0:
+        raise HTTPException(400, "الملف فارغ")
+    if body.size > MAX_UPLOAD:
+        raise HTTPException(413, f"الملف أكبر من الحد المسموح ({MAX_UPLOAD / 1024 ** 3:.0f} GB). "
+                                 "صدّر المباراة بدقة 720p أو 1080p وجرّب مرة أخرى.")
+    free = shutil.disk_usage(DATA).free
+    if body.size + DISK_RESERVE > free:
+        raise HTTPException(507, "لا توجد مساحة كافية على السيرفر الآن لهذا الملف. حاول لاحقاً أو تواصل معنا.")
+    uid = uuid.uuid4().hex
+    d = UPLOADS / uid
+    d.mkdir()
+    (d / "meta.json").write_text(json.dumps({"name": Path(body.name).name[:200], "size": body.size, "ext": ext}))
+    (d / "data").touch()
+    return {"id": uid, "offset": 0, "chunk": CHUNK}
+
+
+@app.get("/api/uploads/{uid}")
+def upload_status(uid: str):
+    m = _upload_meta(uid)
+    return {"id": uid, "offset": _upload_size(uid), "size": m["size"], "chunk": CHUNK}
+
+
+_writing: set[str] = set()
+
+
+@app.put("/api/uploads/{uid}")
+async def upload_chunk(uid: str, request: Request, offset: int):
+    m = _upload_meta(uid)
+    if uid in _writing:  # the same piece is already being written (a retry raced the original)
+        return JSONResponse({"error": "busy", "offset": _upload_size(uid)}, status_code=409)
+    _writing.add(uid)
+    try:
+        return await _write_chunk(uid, request, offset, m)
+    finally:
+        _writing.discard(uid)
+
+
+async def _write_chunk(uid: str, request: Request, offset: int, m: dict):
+    have = _upload_size(uid)
+    if offset != have:  # a retried or out-of-order piece: tell the browser where to continue
+        return JSONResponse({"error": "offset", "offset": have}, status_code=409)
+    f = UPLOADS / uid / "data"
+    n = 0
+    with open(f, "ab") as out:
+        async for part in request.stream():
+            n += len(part)
+            if n > MAX_CHUNK or have + n > m["size"]:
+                out.truncate(have)  # drop the partial piece; the browser will resend it
+                raise HTTPException(413, "جزء الرفع أكبر من المتوقع")
+            out.write(part)
+    return {"offset": have + n, "size": m["size"]}
+
+
 @app.post("/api/jobs")
 async def create(
     url: str = Form(""),
     file: Optional[UploadFile] = File(None),
+    upload_id: str = Form(""),
     home: str = Form(""), away: str = Form(""), focus_team: str = Form("both"),
     focus: str = Form("كل مراحل اللعب"), extra: str = Form(""),
     every: float = Form(2), start: str = Form(""), end: str = Form(""),
 ):
-    if not url.strip() and not (file and file.filename):
+    up = None
+    if upload_id:
+        up = _upload_meta(upload_id)
+        if _upload_size(upload_id) != up["size"]:
+            raise HTTPException(409, "لم يكتمل رفع الملف بعد")
+    if not url.strip() and not (file and file.filename) and not up:
         raise HTTPException(400, "أرسل رابطاً أو ملف فيديو")
     if url.strip() and not re.match(r"^https?://", url.strip()):
         raise HTTPException(400, "الرابط يجب أن يبدأ بـ https://")
     jid = uuid.uuid4().hex[:12]
     d = jdir(jid)
     d.mkdir(parents=True)
-    video = None
-    if file and file.filename:
+    video, name = None, url.strip()
+    if up:
+        video, name = "upload" + up["ext"], up["name"]
+        (UPLOADS / upload_id / "data").replace(d / video)  # same disk: instant, no copy
+        shutil.rmtree(UPLOADS / upload_id, ignore_errors=True)
+    elif file and file.filename:
         ext = Path(file.filename).suffix.lower() or ".mp4"
-        if ext not in {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"}:
+        if ext not in EXTS:
             shutil.rmtree(d)
             raise HTTPException(400, "صيغة الملف غير مدعومة")
-        video = "upload" + ext
+        video, name = "upload" + ext, file.filename
         with open(d / video, "wb") as f:
             shutil.copyfileobj(file.file, f, 1024 * 1024)
     job = {
-        "id": jid, "url": url.strip(), "name": (file.filename if video else url.strip()),
+        "id": jid, "url": url.strip(), "name": name,
         "video": video, "status": "queued", "message": "في الانتظار...", "notes": [], "report": "",
         "context": az.Context(home=home, away=away, focus_team=focus_team, focus=focus, extra=extra).model_dump(),
         "every": every, "start": parse_t(start), "end": parse_t(end), "total": 0, "done": 0,
@@ -283,7 +434,8 @@ def delete_job(jid: str):
 @app.get("/api/jobs/{jid}/video")
 def video(jid: str):
     job = load(jid)
-    if not job.get("video") or job["status"] in ("queued", "downloading", "preparing"):
+    if (not job.get("video") or job.get("video_deleted")
+            or job["status"] in ("queued", "downloading", "preparing")):
         raise HTTPException(404)
     return FileResponse(jdir(jid) / job["video"], media_type="video/mp4")
 
@@ -302,9 +454,10 @@ def ask(jid: str, body: AskBody):
     times = [x for x in (body.t - 3, body.t - 1.5, body.t, body.t + 1.5, body.t + 3) if 0 <= x < job["duration"]]
     frames = [az.frame(path, x) for x in times]
     try:
-        note = az.ask(az.Context(**job["context"]), times, frames, body.q.strip()[:500])
+        note, usage = az.ask(az.Context(**job["context"]), times, frames, body.q.strip()[:500])
     except Exception as e:
         raise HTTPException(502, f"تعذّرت الإجابة: {e}")
+    add_usage(jid, usage)
     note["sec"] = body.t
     add_notes(jid, [note])
     return note
@@ -316,9 +469,10 @@ def make_report(jid: str):
     if not job["notes"]:
         raise HTTPException(409, "لا توجد ملاحظات بعد")
     try:
-        text = az.report(az.Context(**job["context"]), job["notes"])
+        text, usage = az.report(az.Context(**job["context"]), job["notes"])
     except Exception as e:
         raise HTTPException(502, f"تعذّرت كتابة التقرير: {e}")
+    add_usage(jid, usage)
     update(jid, report=text)
     return {"report": text}
 
