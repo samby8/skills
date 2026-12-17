@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import json
 import os
 import secrets
@@ -17,6 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from . import analyzer as az
+from . import sources
 
 DATA = Path(os.environ.get("DATA_DIR", "./data")).resolve()
 DATA.mkdir(parents=True, exist_ok=True)
@@ -120,7 +122,7 @@ def run(jid: str) -> None:
         job = load(jid)
         if not job.get("video"):
             update(jid, status="downloading", message="أنزّل الفيديو من الرابط...")
-            src = az.download(job["url"], d)
+            src = sources.download(job["url"], d)
         else:
             src = d / job["video"]
         update(jid, status="preparing", message="أجهّز الفيديو...")
@@ -170,6 +172,11 @@ def run(jid: str) -> None:
             update(jid, status="done", message=f"انتهى التحليل: {len(job['notes'])} ملاحظة.")
     except HTTPException:
         pass  # job deleted while running
+    except sources.SourceError as e:
+        try:
+            update(jid, status="error", message=str(e))
+        except HTTPException:
+            pass
     except Exception as e:
         try:
             update(jid, status="error", message=f"تعذّر التحليل: {e}")
@@ -186,6 +193,26 @@ def health():
     return {"ok": True}
 
 
+@app.get("/api/sources")
+def list_sources():
+    return sources.providers_public()
+
+
+class ProbeBody(BaseModel):
+    url: str
+
+
+@app.post("/api/probe")
+def probe(body: ProbeBody):
+    url = body.url.strip()
+    if not re.match(r"^https?://", url):
+        raise HTTPException(400, "الرابط يجب أن يبدأ بـ https://")
+    try:
+        return sources.probe(url)
+    except sources.SourceError as e:
+        raise HTTPException(422, str(e))
+
+
 @app.post("/api/jobs")
 async def create(
     url: str = Form(""),
@@ -196,6 +223,8 @@ async def create(
 ):
     if not url.strip() and not (file and file.filename):
         raise HTTPException(400, "أرسل رابطاً أو ملف فيديو")
+    if url.strip() and not re.match(r"^https?://", url.strip()):
+        raise HTTPException(400, "الرابط يجب أن يبدأ بـ https://")
     jid = uuid.uuid4().hex[:12]
     d = jdir(jid)
     d.mkdir(parents=True)

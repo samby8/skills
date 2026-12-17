@@ -76,6 +76,11 @@ footer{color:var(--mute);font-size:13px;padding:0 0 30px}
 .src{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .or{color:var(--mute);text-align:center;font-size:14px}
 .err{color:var(--bad);font-size:14px}
+#probe{min-height:1.4em;margin-top:6px}#probe.ok{color:var(--good)}#probe.bad{color:var(--bad)}
+#provlist{display:grid;gap:6px;margin-top:8px}
+.prov{display:flex;gap:8px;align-items:baseline;font-size:14px}.prov b{min-width:9em;color:var(--ink)}
+.tag{font-size:12px;border-radius:99px;padding:1px 8px;white-space:nowrap}
+.tag.ok{background:#d9f2e3;color:#0e5a33}.tag.cookies,.tag.try{background:#fff1c7;color:#6b4e00}.tag.export{background:#fbdede;color:#7a1d1d}
 </style>
 </head>
 <body>
@@ -84,7 +89,7 @@ footer{color:var(--mute);font-size:13px;padding:0 0 30px}
 <div class="wrap hd">
 <div>
 <h1>محلل المباريات</h1>
-<p>الصق رابط مباراة من Veo أو ارفع مقطعاً، والمحلل يشاهده ويكتب ملاحظات تكتيكية مع وقت كل حالة. اضغط على أي ملاحظة لتنتقل لتلك اللحظة.</p>
+<p>الصق رابط مباراة من Veo أو يوتيوب أو Google Drive، أو ارفع مقطعاً، والمحلل يشاهده ويكتب ملاحظات تكتيكية مع وقت كل حالة. اضغط على أي ملاحظة لتنتقل لتلك اللحظة.</p>
 </div>
 <div class="steps"><span><b>١</b> رابط أو ملف</span><span><b>٢</b> السياق</span><span><b>٣</b> التحليل</span></div>
 </div>
@@ -96,8 +101,9 @@ footer{color:var(--mute);font-size:13px;padding:0 0 30px}
 <div class="card" id="newcard">
 <div class="src">
 <div><label for="url">رابط المباراة</label>
-<input type="text" id="url" dir="ltr" placeholder="https://app.veo.co/matches/...">
-<small class="ph">Veo (مباريات عامة أو مشاركة برابط)، روابط MP4 مباشرة، ومواقع أخرى عامة.</small></div>
+<input type="text" id="url" dir="ltr" placeholder="https://app.veo.co/matches/...  أو  https://youtu.be/...">
+<div id="probe" class="ph" aria-live="polite"></div>
+<details id="provs"><summary>أي روابط مدعومة؟</summary><div id="provlist"></div></details></div>
 <div class="or">أو</div>
 <div class="drop" id="drop" tabindex="0" role="button"><strong>اسحب ملف الفيديو هنا أو اضغط للاختيار</strong><small id="fname">MP4 أو MOV أو WebM، من Hudl أو Wyscout أو Trace أو أي مصدر بعد تنزيله من حسابك.</small></div>
 <input type="file" id="file" accept="video/*" hidden>
@@ -162,8 +168,22 @@ drop.onclick=()=>file.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};drop.ondragleave=()=>drop.classList.remove('on');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');if(e.dataTransfer.files[0])pick(e.dataTransfer.files[0])};
 file.onchange=()=>{if(file.files[0])pick(file.files[0])};
-function pick(f){picked=f;$('fname').textContent=f.name+' · '+(f.size/1048576).toFixed(0)+' MB';$('url').value=''}
-$('url').oninput=()=>{if($('url').value.trim()){picked=null;$('fname').textContent='MP4 أو MOV أو WebM.'}};
+function pick(f){picked=f;clearTimeout(ptimer);pseq++;$('probe').textContent='';$('fname').textContent=f.name+' · '+(f.size/1048576).toFixed(0)+' MB';$('url').value=''}
+const TAG={ok:'رابط مباشر',cookies:'يحتاج إعداد',export:'نزّل وارفع',try:'تجريبي'};
+let ptimer=null,pseq=0;
+$('url').oninput=()=>{
+  const v=$('url').value.trim();clearTimeout(ptimer);pseq++;const pr=$('probe');pr.className='ph';pr.textContent='';
+  if(!v)return;picked=null;$('fname').textContent='MP4 أو MOV أو WebM.';
+  if(!/^https?:\/\//.test(v)){pr.className='bad';pr.textContent='الرابط يجب أن يبدأ بـ https://';return}
+  ptimer=setTimeout(async()=>{const my=++pseq;pr.textContent='أفحص الرابط...';
+    try{const r=await api('/api/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:v})});
+      if(my!==pseq)return;pr.className='ok';pr.textContent='✓ '+r.provider+(r.title?' · '+r.title:'')+(r.duration?' · '+fmt(r.duration):'')}
+    catch(e){if(my!==pseq)return;pr.className='bad';pr.textContent=e.message}},700);
+};
+(async()=>{try{const s=await api('/api/sources');
+  $('provlist').innerHTML=s.providers.map(p=>`<div class="prov"><b>${esc(p.name)}</b><span class="tag ${esc(p.status)}">${TAG[p.status]||''}</span><span>${esc(p.note)}</span></div>`).join('')
+  +`<div class="prov"><b>رابط MP4 / M3U8</b><span class="tag ok">رابط مباشر</span><span>أي رابط فيديو مباشر.</span></div>`
+  +(s.cookies?'<div class="prov ok">✓ ملف الكوكيز مفعّل على السيرفر.</div>':'');}catch(e){}})();
 
 $('go').onclick=()=>{
   const url=$('url').value.trim();$('newmsg').textContent='';
@@ -178,7 +198,7 @@ $('go').onclick=()=>{
   x.upload.onprogress=e=>{if(e.lengthComputable)$('upbar').style.width=(e.loaded/e.total*100)+'%'};
   x.onload=()=>{$('go').disabled=false;$('up').classList.remove('show');let j={};try{j=JSON.parse(x.responseText)}catch(e){}
     if(x.status>=300){$('newmsg').textContent=j.error||'تعذّر البدء';return}
-    picked=null;$('url').value='';open(j.id)};
+    picked=null;$('url').value='';clearTimeout(ptimer);pseq++;$('probe').textContent='';open(j.id)};
   x.onerror=()=>{$('go').disabled=false;$('newmsg').textContent='انقطع الاتصال أثناء الرفع.'};
   x.send(fd);
 };

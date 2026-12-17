@@ -16,7 +16,7 @@ MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("CLAUDE_EFFORT", "high")
 FRAME_WIDTH = 768
 BATCH = 8
-MAX_HEIGHT = int(os.environ.get("MAX_VIDEO_HEIGHT", "720"))
+from .sources import MAX_HEIGHT
 
 PHASES = ["بناء اللعب", "هجوم", "تحول هجومي", "دفاع منظم", "ضغط", "تحول دفاعي", "كرة ثابتة"]
 
@@ -70,33 +70,6 @@ def fmt(sec: float) -> str:
 
 
 # ---------- video ----------
-
-def download(url: str, dest_dir: Path) -> Path:
-    """Download a public match video (Veo, direct MP4, and other yt-dlp sites)."""
-    import yt_dlp
-
-    opts = {
-        "outtmpl": str(dest_dir / "video.%(ext)s"),
-        "format": f"best[ext=mp4][height<={MAX_HEIGHT}]/bestvideo[height<={MAX_HEIGHT}]+bestaudio/best[height<={MAX_HEIGHT}]/best",
-        "merge_output_format": "mp4",
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-    }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        path = Path(ydl.prepare_filename(info))
-    if path.suffix != ".mp4":
-        mp4 = path.with_suffix(".mp4")
-        if mp4.exists():
-            path = mp4
-    if not path.exists():
-        found = sorted(dest_dir.glob("video.*"))
-        if not found:
-            raise RuntimeError("لم يتم تنزيل أي فيديو من الرابط")
-        path = found[0]
-    return path
-
 
 def ensure_browser_mp4(src: Path) -> Path:
     """Re-encode to H.264 MP4 at most MAX_HEIGHT so every browser can play it."""
