@@ -105,7 +105,7 @@ footer{color:var(--mute);font-size:13px;padding:0 0 30px}
 <div id="probe" class="ph" aria-live="polite"></div>
 <details id="provs"><summary>أي روابط مدعومة؟</summary><div id="provlist"></div></details></div>
 <div class="or">أو</div>
-<div class="drop" id="drop" tabindex="0" role="button"><strong>اسحب ملف الفيديو هنا أو اضغط للاختيار</strong><small id="fname">MP4 أو MOV أو WebM، من Hudl أو Wyscout أو Trace أو أي مصدر بعد تنزيله من حسابك.</small></div>
+<div class="drop" id="drop" tabindex="0" role="button"><strong>اسحب ملف الفيديو هنا أو اضغط للاختيار</strong><small id="fname">MP4 أو MOV أو WebM، من Veo أو Hudl أو Wyscout أو Trace بعد تنزيله من حسابك. الملفات الكبيرة تُرفع على أجزاء وتكمل من حيث توقفت إن انقطع الاتصال.</small></div>
 <input type="file" id="file" accept="video/*" hidden>
 </div>
 <div class="grid">
@@ -185,22 +185,58 @@ $('url').oninput=()=>{
   +`<div class="prov"><b>رابط MP4 / M3U8</b><span class="tag ok">رابط مباشر</span><span>أي رابط فيديو مباشر.</span></div>`
   +(s.cookies?'<div class="prov ok">✓ ملف الكوكيز مفعّل على السيرفر.</div>':'');}catch(e){}})();
 
-$('go').onclick=()=>{
-  const url=$('url').value.trim();$('newmsg').textContent='';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// Upload a file in 8 MB pieces straight to the server's disk. If the connection drops,
+// the same file picks up where it stopped (also after a page reload).
+async function uploadFile(f){
+  const key='fa-up:'+f.name+':'+f.size+':'+f.lastModified;
+  let id=null,off=0,chunk=8*1048576;
+  try{const saved=localStorage.getItem(key);
+    if(saved){const st=await api('/api/uploads/'+saved);id=saved;off=st.offset;chunk=st.chunk}}catch(e){id=null}
+  if(!id){const st=await api('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,size:f.size})});
+    id=st.id;off=st.offset;chunk=st.chunk;try{localStorage.setItem(key,id)}catch(e){}}
+  let fails=0;const t0=Date.now(),o0=off;
+  while(off<f.size){
+    $('upbar').style.width=(off/f.size*100)+'%';
+    const mb=(off/1048576).toFixed(0),tot=(f.size/1048576).toFixed(0),sec=(Date.now()-t0)/1000;
+    const rate=sec>3?(off-o0)/sec:0;
+    $('newmsg').className='ph';$('newmsg').textContent='جارٍ الرفع '+mb+' / '+tot+' MB'+(rate?' · متبقٍ تقريباً '+fmt((f.size-off)/rate):'');
+    try{
+      const r=await fetch('/api/uploads/'+id+'?offset='+off,{method:'PUT',body:f.slice(off,off+chunk)});
+      const j=await r.json().catch(()=>({}));
+      if(r.ok){off=j.offset;fails=0;continue}
+      if(r.status===409&&typeof j.offset==='number'){off=j.offset;await sleep(1000);continue}
+      if(r.status===404){try{localStorage.removeItem(key)}catch(e){}throw new Error(j.error||'انتهت صلاحية الرفع، ابدأ من جديد')}
+      if(r.status<500&&r.status!==408&&r.status!==429)throw new Error(j.error||'تعذّر الرفع');
+    }catch(e){if(e.message&&!(e instanceof TypeError))throw e}
+    // network drop or server busy: wait and ask the server how much it already has
+    if(++fails>30)throw new Error('انقطع الاتصال طويلاً. اضغط "ابدأ التحليل" مرة أخرى وسيكمل الرفع من حيث توقف.');
+    $('newmsg').textContent='انقطع الاتصال، أحاول من جديد...';
+    await sleep(Math.min(30000,1000*2**Math.min(fails,5)));
+    try{off=(await api('/api/uploads/'+id)).offset}catch(e){}
+  }
+  $('upbar').style.width='100%';
+  return {id,key};
+}
+
+$('go').onclick=async()=>{
+  const url=$('url').value.trim();$('newmsg').className='err';$('newmsg').textContent='';
   if(!url&&!picked){$('newmsg').textContent='الصق رابطاً أو اختر ملفاً.';return}
   const fd=new FormData(),s={};
   for(const k of CTX){fd.append(k,$(k).value);s[k]=$(k).value}
   try{localStorage.setItem('fa-ctx',JSON.stringify(s))}catch(e){}
   fd.append('start',$('start').value);fd.append('end',$('end').value);
-  if(url)fd.append('url',url);else fd.append('file',picked);
-  const x=new XMLHttpRequest();x.open('POST','/api/jobs');
-  $('go').disabled=true;$('up').classList.add('show');
-  x.upload.onprogress=e=>{if(e.lengthComputable)$('upbar').style.width=(e.loaded/e.total*100)+'%'};
-  x.onload=()=>{$('go').disabled=false;$('up').classList.remove('show');let j={};try{j=JSON.parse(x.responseText)}catch(e){}
-    if(x.status>=300){$('newmsg').textContent=j.error||'تعذّر البدء';return}
-    picked=null;$('url').value='';clearTimeout(ptimer);pseq++;$('probe').textContent='';open(j.id)};
-  x.onerror=()=>{$('go').disabled=false;$('newmsg').textContent='انقطع الاتصال أثناء الرفع.'};
-  x.send(fd);
+  $('go').disabled=true;
+  try{
+    let up=null;
+    if(url)fd.append('url',url);
+    else{$('up').classList.add('show');up=await uploadFile(picked);fd.append('upload_id',up.id)}
+    $('newmsg').textContent='';
+    const j=await api('/api/jobs',{method:'POST',body:fd});
+    if(up)try{localStorage.removeItem(up.key)}catch(e){}
+    picked=null;$('url').value='';clearTimeout(ptimer);pseq++;$('probe').textContent='';open(j.id);
+  }catch(e){$('newmsg').className='err';$('newmsg').textContent=e.message||'تعذّر البدء'}
+  finally{$('go').disabled=false;$('up').classList.remove('show')}
 };
 
 async function open(id){
