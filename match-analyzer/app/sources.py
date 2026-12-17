@@ -9,9 +9,9 @@ YouTube and login-gated platforms need extra server settings:
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
 import re
-import shutil
 import socket
 import tempfile
 from contextlib import contextmanager
@@ -21,6 +21,8 @@ from urllib.parse import urlparse
 
 MAX_HEIGHT = int(os.environ.get("MAX_VIDEO_HEIGHT", "720"))
 MAX_SECONDS = int(os.environ.get("MAX_VIDEO_SECONDS", str(3 * 3600)))
+
+log = logging.getLogger("match-analyzer.sources")
 
 # status: "ok" works with a public/shared link; "cookies" needs YTDLP_COOKIES (and maybe a proxy);
 # "export" has no public link support: export the clip (or share it via Drive/Dropbox) and use that.
@@ -59,6 +61,34 @@ def cookies_path() -> Optional[str]:
     return p if p and Path(p).is_file() else None
 
 
+def _cookie_lines() -> list[str]:
+    """Valid Netscape cookie lines (7 tab-separated fields) from YTDLP_COOKIES.
+
+    A file in another format (JSON export, spaces instead of tabs, empty) gives no
+    lines, so downloads go ahead without cookies instead of failing for every link.
+    """
+    p = cookies_path()
+    if not p:
+        return []
+    try:
+        text = Path(p).read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+    except OSError:
+        return []
+    lines = []
+    for line in text.splitlines():
+        if not line.strip() or (line.startswith("#") and not line.startswith("#HttpOnly_")):
+            continue
+        if len(line.split("\t")) == 7:
+            lines.append(line)
+    if not lines:
+        log.warning("YTDLP_COOKIES file %s is not a Netscape cookies.txt; ignoring it", p)
+    return lines
+
+
+def cookies_ok() -> bool:
+    return bool(_cookie_lines())
+
+
 def provider(url: str) -> dict:
     host = (urlparse(url).hostname or "").lower()
     full = host + urlparse(url).path.lower()
@@ -70,7 +100,7 @@ def provider(url: str) -> dict:
 
 def providers_public() -> dict:
     return {"providers": [{k: p[k] for k in ("key", "name", "status", "note")} for p in PROVIDERS],
-            "cookies": bool(cookies_path()), "proxy": bool(os.environ.get("YTDLP_PROXY"))}
+            "cookies": cookies_ok(), "proxy": bool(os.environ.get("YTDLP_PROXY"))}
 
 
 @contextmanager
@@ -81,10 +111,11 @@ def _ydl(dest_dir: Optional[Path]):
 
     opts = _opts(dest_dir)
     tmp = None
-    if cookies_path():
+    lines = _cookie_lines()
+    if lines:
         fd, tmp = tempfile.mkstemp(prefix="cookies-", suffix=".txt")
-        os.close(fd)
-        shutil.copyfile(cookies_path(), tmp)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("# Netscape HTTP Cookie File\n" + "\n".join(lines) + "\n")
         opts["cookiefile"] = tmp
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -125,7 +156,7 @@ def friendly(url: str, err: Exception) -> str:
     if "private" in low:
         return "الفيديو خاص. اجعله عاماً أو غير مدرج، أو نزّله وارفعه."
     if any(k in low for k in ("login", "log in", "sign in", "401", "403", "forbidden", "members", "authentication")):
-        extra = "" if cookies_path() else " أضف ملف كوكيز من حسابك في إعدادات السيرفر، أو"
+        extra = "" if cookies_ok() else " أضف ملف كوكيز من حسابك في إعدادات السيرفر، أو"
         return f"{p['name']} يطلب تسجيل دخول لهذا الفيديو.{extra} نزّل المقطع وارفعه."
     if "unsupported url" in low:
         return ("هذا الموقع غير مدعوم. نزّل المقطع وارفعه، أو شاركه عبر Google Drive أو Dropbox والصق رابط المشاركة.")
