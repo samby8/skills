@@ -68,6 +68,52 @@
       "skills": [
         "./skills/discernment-nudge"
       ]
+    },
+    {
+      "name": "game-anything",
+      "description": "Collection of 38 skills for designing, building, playtesting and polishing browser games that teach a topic through play",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/ga-accessibility",
+        "./skills/ga-animation",
+        "./skills/ga-art-direction",
+        "./skills/ga-art-polish",
+        "./skills/ga-art-review",
+        "./skills/ga-assets",
+        "./skills/ga-audio",
+        "./skills/ga-blind-playtest",
+        "./skills/ga-build",
+        "./skills/ga-camera-feel",
+        "./skills/ga-domain",
+        "./skills/ga-economy-balance",
+        "./skills/ga-engine-godot",
+        "./skills/ga-engine-unity",
+        "./skills/ga-environment",
+        "./skills/ga-game-design",
+        "./skills/ga-input-controls",
+        "./skills/ga-interactions",
+        "./skills/ga-level-design",
+        "./skills/ga-localization",
+        "./skills/ga-mod",
+        "./skills/ga-multi-seat",
+        "./skills/ga-narrative",
+        "./skills/ga-npc-behavior",
+        "./skills/ga-performance",
+        "./skills/ga-physics-tuning",
+        "./skills/ga-playtest-research",
+        "./skills/ga-procedural-content",
+        "./skills/ga-production",
+        "./skills/ga-qa",
+        "./skills/ga-release",
+        "./skills/ga-review",
+        "./skills/ga-save-progression",
+        "./skills/ga-start",
+        "./skills/ga-threejs",
+        "./skills/ga-ux-flow",
+        "./skills/game-anything",
+        "./skills/game-tools"
+      ]
     }
   ]
 }
