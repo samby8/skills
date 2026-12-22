@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coach Pro الخروج من الضغط</title>
+<meta name="claude:search" content="لعبة تدريب قرار تكتيكي في كرة القدم بالعربية. اللاعب يخرج بالكرة من الخلف تحت ضغط الخصم: يمسح بنظره قبل الاستلام ثم يمرر أو يتقدم، وبعد كل محاولة يرى ما كان مفتوحاً. ملعب من الأعلى بألوان العشب والأصفر. Arabic football build-up and scanning trainer, top-down tactics game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a3323;--deep:#072619;--ink:#f3f8f4;--mute:#b4cdbf;--line:#2b5c45;--acc:#ffc83d;--bad:#ff8a7a;--good:#8fe3ae}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Tajawal,"Segoe UI",Tahoma,sans-serif;overflow-x:clip}
+button,select{font:inherit;color:inherit}
+.app{min-height:100%;max-width:1180px;margin:auto;padding:14px 16px;display:grid;gap:14px 28px;grid-template-columns:minmax(0,auto) minmax(280px,1fr);grid-template-rows:auto auto 1fr;justify-content:center}
+.pitch{grid-row:1/4;position:relative;height:calc(100vh - 28px);height:calc(100svh - 28px);min-height:460px;aspect-ratio:60/70;max-width:100%}
+canvas{width:100%;height:100%;display:block;border-radius:6px;touch-action:none;cursor:crosshair}
+canvas:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+h1{font-size:34px;line-height:1.1;margin:8px 0 2px;font-weight:800}
+header p{margin:0;color:var(--mute)}
+.tries{display:flex;gap:6px;padding:0;margin:14px 0 0;list-style:none}
+.tries li{flex:1;height:12px;border-radius:3px;background:var(--line)}
+.tries .won{background:var(--good)}.tries .lost{background:repeating-linear-gradient(45deg,var(--bad) 0 4px,#8c3f36 4px 8px)}.tries .now{box-shadow:0 0 0 2px var(--acc)}
+.say h2{font-size:25px;line-height:1.2;margin:0 0 6px}
+.say p{margin:0 0 10px;max-width:46ch}
+.say dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin:0 0 14px}
+.say dt{font-weight:800;color:var(--acc)}.say dd{margin:0}
+.go{min-height:52px;padding:0 26px;border:0;border-radius:8px;background:var(--acc);color:#1d1600;font-weight:800;font-size:19px;cursor:pointer}
+.go:hover{background:#ffd566}
+button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.set{align-self:end;display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid var(--line);padding-top:12px}
+.set label{flex:1 1 130px;font-size:15px;color:var(--mute)}
+.set select{display:block;width:100%;min-height:44px;font-size:16px;margin-top:3px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--deep);color:var(--ink)}
+@media(max-width:760px){
+ .app{grid-template-columns:minmax(0,1fr);grid-template-rows:none;align-content:start;gap:10px;padding:10px 16px}
+ header{display:flex;align-items:center;gap:14px}header p{display:none}h1{font-size:22px;margin:0;flex:none}.tries{flex:1;margin:0;gap:4px}
+ .pitch{grid-row:auto;height:auto;min-height:0;width:min(100%,calc((100svh - 130px)*60/70));margin:auto}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div><h1>الخروج من الضغط</h1><p>Coach Pro، تدريب القرار قبل الاستلام</p></div>
+    <ol class="tries" id="tries" aria-label="محاولات الجولة"></ol>
+  </header>
+  <div class="pitch"><canvas id="c" tabindex="0" role="application" aria-label="الملعب. مرّر بالضغط على زميل أو بكتابة رقمه، والصفر للرقم 10. الأسهم للتقدم بالكرة أو للنظر."></canvas></div>
+  <section class="say" id="say" aria-live="polite">
+    <h2 id="head">أوصل الكرة فوق الخط الأصفر</h2>
+    <div id="body">
+      <dl>
+        <dt>انظر</dt><dd id="howlook"></dd>
+        <dt>مرّر</dt><dd>اضغط على زميلك. تقدر تضغط والكرة في الطريق لتلعبها من لمسة.</dd>
+        <dt>تقدّم</dt><dd>اضغط مطولاً على الاتجاه الذي تريده والكرة معك.</dd>
+      </dl>
+      <p>لا ترى إلا ما أمام اللاعب. الخصم الذي خارج نظرك يظهر باهتاً في آخر مكان رأيته فيه.</p>
+    </div>
+    <button class="go" id="go">ابدأ</button>
+  </section>
+  <div class="set">
+    <label>قوة الخصم<select id="level"><option value="u12">تحت 12</option><option value="u16">تحت 16</option><option value="pro">الكبار</option></select></label>
+    <label>شكل الضغط<select id="press"><option value="mix">متغيّر، اقرأه بنفسك</option><option value="man">رجل لرجل</option><option value="narrow">ضيّق في العمق</option><option value="wide">يقفل الأطراف</option></select></label>
+  </div>
+</div>
+<script src="sim.js"></script>
+<script>
+{
+const S = CoachSim, $ = i => document.getElementById(i), cv = $('c'), cx = cv.getContext('2d');
+const TRIES = 8, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const touch = matchMedia('(pointer:coarse)').matches;
+$('howlook').textContent = touch ? 'والكرة في الطريق إليك، اسحب إصبعك إلى الجهة التي تريد كشفها.' : 'والكرة في الطريق إليك، حرّك المؤشر إلى الجهة التي تريد كشفها.';
+const PRESS = {
+  man: ['رجل لرجل', 'كل لاعب له مراقب. اجذب مراقبك بالكرة، ثم العب للزميل الذي تركه.'],
+  narrow: ['ضيّق في العمق', 'تكدّسوا في الوسط، فالمساحة عند الظهيرين 2 و3.'],
+  wide: ['يقفل الأطراف', 'ظهيراك مراقبان، فالمساحة في العمق عند 6 ثم 8 و10.'],
+};
+const WHY = { cut: 'انقطعت التمريرة', tackle: 'افتُكّت الكرة منك', out: 'خرجت الكرة من الملعب', time: 'انتهت 25 ثانية' };
+let g = null, mode = 'intro', round = [], order = [], scale = 1, dpr = 1, last = 0, acc = 0, review = null, press = null, trail = [], audio = null, keys = {};
+let best = {};
+try { best = JSON.parse(localStorage.getItem('coachpro') || '{}'); } catch {}
+$('level').value = S.LEVELS[best.level] ? best.level : 'u16';
+$('press').value = PRESS[best.press] ? best.press : 'mix';
+const save = () => { best.level = $('level').value; best.press = $('press').value; try { localStorage.setItem('coachpro', JSON.stringify(best)); } catch {} };
+
+function thump(f, len, vol) {
+  if (!audio) return;
+  const t = audio.currentTime, o = audio.createOscillator(), v = audio.createGain();
+  o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.45, t + len);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(v).connect(audio.destination); o.start(t); o.stop(t + len);
+}
+
+function shuffle() {                       // every press appears, never the same one three times running
+  const bag = [];
+  while (bag.length < TRIES) bag.push(...[...S.MODES].sort(() => Math.random() - 0.5));
+  return bag.slice(0, TRIES);
+}
+function drawTries() {
+  $('tries').innerHTML = Array.from({ length: TRIES }, (_, i) => {
+    const r = round[i], now = !r && i === round.length && mode === 'play';
+    return `<li class="${r ? (r.won ? 'won' : 'lost') : now ? 'now' : ''}" aria-label="${r ? (r.won ? 'نجحت' : 'فقدت') : 'لم تُلعب'}"></li>`;
+  }).join('');
+}
+function start() {
+  if (!audio) try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  if (round.length >= TRIES) round = [];
+  if (!round.length) order = shuffle();
+  g = S.create($('press').value === 'mix' ? order[round.length] : $('press').value, Math.random, $('level').value);
+  mode = 'play'; review = null; press = null; trail = []; acc = 0;
+  say('امسح قبل أن تستلم', '<p>أين الضغط؟ ومن تركوه خلفهم؟</p>', null);
+  drawTries(); cv.focus({ preventScroll: true });
+}
+function say(h, html, button) { $('head').textContent = h; $('body').innerHTML = html; $('go').hidden = !button; if (button) $('go').textContent = button; }
+
+function finish() {
+  const won = g.phase === 'won';
+  round.push({ won, mode: g.mode, rec: g.receptions, scans: g.scans, why: g.why });
+  thump(won ? 520 : 150, won ? 0.35 : 0.3, 0.25);
+  mode = 'review';
+  let line = '';
+  if (g.last) {
+    const rated = S.rate(g.last), open = rated.filter(o => o.open), pick = open.find(o => o.n !== g.last.to) || null;
+    const mine = rated.find(o => o.n === g.last.to);
+    if (!won) {
+      review = { scene: g.last, pick };
+      const lead = g.why === 'tackle' ? 'الصورة قبل التمريرة الأخيرة' : 'الصورة لحظة قرارك';
+      if (g.why === 'cut' && pick) line = `${lead}: الرقم ${pick.n} كان مفتوحاً${mine && mine.open ? '، وتمريرتك كانت ممكنة لكن المدافع قرأها' : ''}.`;
+      else if (g.why === 'cut') line = `${lead}: لا يوجد زميل مفتوح. كان الحل أبكر، بتمريرة أسرع أو بالتقدم بالكرة.`;
+      else if (g.why === 'tackle') line = 'احتفظت بالكرة أطول مما يسمح به الضغط. قرّر قبل أن تصلك.';
+      else if (g.why === 'time') line = 'حافظت على الكرة دون تقدّم. ابحث عن تمريرة تتجاوز لاعباً من الخصم.';
+      else line = `${lead}: مرّر على قدم زميلك أو أمامه بقليل.`;
+      if (g.why === 'tackle' || g.why === 'time') review = null;
+    }
+  } else if (!won) line = 'لم تمرّر. أول مهاجم يضغط يترك خلفه زميلاً حراً.';
+  if (won) line = `${g.passes === 0 ? 'دون تمرير' : g.passes === 1 ? 'بتمريرة واحدة' : g.passes === 2 ? 'بتمريرتين' : g.passes <= 10 ? `بـ ${g.passes} تمريرات` : `بـ ${g.passes} تمريرة`} خلال ${Math.round(g.t)} ث.`;
+  const [name, tip] = PRESS[g.mode];
+  const shape = `<dl><dt>الضغط</dt><dd>${name}. ${tip}</dd></dl>`;
+  if (round.length >= TRIES) return summary(won, line);
+  say(won ? 'خرجت من الضغط' : WHY[g.why], `<p>${line}</p>${shape}`, 'المحاولة التالية');
+  drawTries();
+}
+function summary(won, line) {
+  const wins = round.filter(r => r.won).length, rec = round.reduce((s, r) => s + r.rec, 0), scans = round.reduce((s, r) => s + r.scans, 0);
+  const key = $('level').value + ':' + $('press').value, old = best[key];
+  best[key] = Math.max(old || 0, wins); save();
+  const by = S.MODES.map(m => { const a = round.filter(r => r.mode === m); return a.length ? `<dt>${PRESS[m][0]}</dt><dd>${a.filter(r => r.won).length} من ${a.length}</dd>` : ''; }).join('');
+  const worst = S.MODES.filter(m => round.some(r => r.mode === m && !r.won)).sort((a, b) => round.filter(r => r.mode === b && !r.won).length - round.filter(r => r.mode === a && !r.won).length)[0];
+  say(`خرجت ${wins} من ${TRIES}`, `<p>${won ? 'المحاولة الأخيرة نجحت' : WHY[round[TRIES - 1].why]}. ${line}</p><dl>${by}<dt>مسح قبل الاستلام</dt><dd>${scans} من ${rec}</dd>${old !== undefined ? `<dt>أفضل جولة سابقة</dt><dd>${old} من ${TRIES}</dd>` : ''}</dl><p>${worst ? `سؤال للاعب: كيف تعرف قبل الاستلام أن الضغط ${PRESS[worst][0]}؟` : 'سؤال للاعب: ما العلامة التي قرأتها قبل الاستلام؟'}</p>`, 'جولة جديدة');
+  drawTries();
+}
+
+// input: tap passes, holding or dragging carries the ball or turns the head
+const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * S.W, y: S.H - (e.clientY - r.top) / r.height * S.H }; };
+cv.addEventListener('pointerdown', e => {
+  if (mode !== 'play') return;
+  e.preventDefault(); cv.focus({ preventScroll: true }); cv.setPointerCapture(e.pointerId);
+  press = { id: e.pointerId, p: at(e), x: e.clientX, y: e.clientY, t: performance.now(), drag: false };
+});
+cv.addEventListener('pointermove', e => {
+  if (mode !== 'play') return;
+  const p = at(e);
+  if (e.pointerType === 'mouse') g.look = p;
+  if (press && press.id === e.pointerId) { press.p = p; if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) press.drag = true; }
+});
+const release = e => {
+  if (!press || press.id !== e.pointerId) return;
+  const tap = !press.drag && e.type === 'pointerup', p = at(e);
+  press = null; if (!g) return;
+  g.carry = null; if (e.pointerType !== 'mouse') g.look = null;
+  if (tap && mode === 'play') {
+    const me = S.eyes(g), mate = g.us.filter(q => q !== me).sort((a, b) => S.dist(a, p) - S.dist(b, p))[0];
+    if (S.dist(mate, p) < 4.5) S.pass(g, mate); else if (S.dist(me, p) > 3) S.pass(g, p);
+  }
+};
+cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
+cv.addEventListener('pointerleave', e => { if (g && !press && e.pointerType === 'mouse') g.look = null; });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+const ARROWS = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+cv.addEventListener('keydown', e => {
+  if (mode !== 'play') return;
+  if (ARROWS[e.key]) { keys[e.key] = true; e.preventDefault(); return; }
+  const d = '٠١٢٣٤٥٦٧٨٩'.indexOf(e.key), n = d >= 0 ? d : /^\d$/.test(e.key) ? +e.key : -1, mate = g.us.find(p => p.n === (n || 10));
+  if (n >= 0 && mate) { e.preventDefault(); S.pass(g, mate); }
+});
+addEventListener('keyup', e => { if (keys[e.key]) { delete keys[e.key]; if (g) g.carry = g.look = null; } });
+addEventListener('blur', () => { keys = {}; press = null; if (g) g.carry = g.look = null; });
+$('go').onclick = start;
+for (const i of ['level', 'press']) $(i).onchange = () => { save(); round = []; g = null; mode = 'intro'; review = null; say('جولة جديدة بهذا الضبط', `<p>${TRIES} محاولات، وكل محاولة 25 ثانية.</p>`, 'ابدأ'); drawTries(); };
+
+function control() {
+  if (press && (press.drag || performance.now() - press.t > 180)) { press.drag = true; g.look = press.p; g.carry = g.holder ? press.p : null; }
+  const k = Object.keys(keys);
+  if (k.length) { const me = S.eyes(g), v = k.reduce((a, q) => [a[0] + ARROWS[q][0], a[1] + ARROWS[q][1]], [0, 0]), p = { x: me.x + v[0] * 8, y: me.y + v[1] * 8 }; g.look = p; g.carry = g.holder ? p : null; }
+}
+
+// drawing, in metres, y flipped so our attack goes up
+const X = x => x * scale, Y = y => (S.H - y) * scale;
+function field() {
+  for (let i = 0; i < 10; i++) { cx.fillStyle = i % 2 ? '#2f8a52' : '#2a7f4b'; cx.fillRect(0, X(i * 7), X(S.W), X(7) + 1); }
+  cx.strokeStyle = 'rgba(255,255,255,.55)'; cx.lineWidth = X(0.18);
+  cx.strokeRect(X(0.3), X(0.3), X(S.W - 0.6), X(S.H - 0.6));
+  cx.strokeRect(X(12), Y(16.5), X(36), X(16.2)); cx.strokeRect(X(21), Y(5.5), X(18), X(5.2));
+  cx.beginPath(); cx.arc(X(30), Y(11), X(9), Math.PI + 0.65, -0.65); cx.stroke();
+  cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.4); cx.beginPath(); cx.moveTo(0, Y(S.EXIT)); cx.lineTo(X(S.W), Y(S.EXIT)); cx.stroke();
+}
+function disc(x, y, fill, ink, label, alpha = 1, face = null) {
+  cx.globalAlpha = alpha;
+  if (face !== null) {                      // shoulders show which way the body is open
+    cx.save(); cx.translate(X(x), Y(y)); cx.rotate(-face); cx.fillStyle = fill;
+    cx.beginPath(); cx.ellipse(0, 0, X(0.85), X(1.95), 0, 0, 7); cx.fill(); cx.restore();
+  }
+  cx.fillStyle = 'rgba(0,30,15,.35)'; cx.beginPath(); cx.arc(X(x + 0.3), Y(y - 0.35), X(1.35), 0, 7); cx.fill();
+  cx.fillStyle = fill; cx.beginPath(); cx.arc(X(x), Y(y), X(1.35), 0, 7); cx.fill();
+  if (label) { cx.fillStyle = ink; cx.font = `800 ${X(1.75)}px Tajawal, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(label, X(x), Y(y) + X(0.12)); }
+  cx.globalAlpha = 1;
+}
+function opponent(o, alpha, ghost) {        // a square kit patch, so teams differ by shape as well as colour
+  cx.globalAlpha = alpha; cx.save(); cx.translate(X(o.x), Y(o.y)); cx.rotate(Math.PI / 4);
+  const r = X(1.15);
+  if (ghost) { cx.strokeStyle = '#ffd9d2'; cx.lineWidth = X(0.22); cx.setLineDash([X(0.5), X(0.4)]); cx.strokeRect(-r, -r, 2 * r, 2 * r); }
+  else { cx.fillStyle = 'rgba(0,30,15,.35)'; cx.fillRect(-r + X(0.4), -r + X(0.1), 2 * r, 2 * r); cx.fillStyle = '#8e1f2f'; cx.fillRect(-r, -r, 2 * r, 2 * r); cx.strokeStyle = '#ffd9d2'; cx.lineWidth = X(0.2); cx.strokeRect(-r, -r, 2 * r, 2 * r); }
+  cx.restore(); cx.globalAlpha = 1;
+}
+function arrow(a, b, color, dash) {
+  const t = Math.atan2(Y(b.y) - Y(a.y), X(b.x) - X(a.x)), ex = X(b.x) - Math.cos(t) * X(1.9), ey = Y(b.y) - Math.sin(t) * X(1.9);
+  cx.strokeStyle = cx.fillStyle = color; cx.lineWidth = X(0.45); cx.setLineDash(dash ? [X(1), X(0.8)] : []);
+  cx.beginPath(); cx.moveTo(X(a.x), Y(a.y)); cx.lineTo(ex, ey); cx.stroke(); cx.setLineDash([]);
+  cx.beginPath(); cx.moveTo(ex + Math.cos(t) * X(0.8), ey + Math.sin(t) * X(0.8)); cx.lineTo(ex + Math.cos(t + 2.4) * X(1.2), ey + Math.sin(t + 2.4) * X(1.2)); cx.lineTo(ex + Math.cos(t - 2.4) * X(1.2), ey + Math.sin(t - 2.4) * X(1.2)); cx.fill();
+}
+function tag(text, p, color) {
+  cx.font = `800 ${Math.max(X(2), 13 * dpr)}px Tajawal, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  const w = cx.measureText(text).width + X(1.6), h = Math.max(X(3), 20 * dpr), x = Math.min(Math.max(X(p.x), w / 2 + 4), X(S.W) - w / 2 - 4), y = Y(p.y) - X(2) - h / 2 < 4 ? Y(p.y) + X(2.2) + h / 2 : Y(p.y) - X(2) - h / 2;
+  cx.fillStyle = color; cx.beginPath(); cx.roundRect(x - w / 2, y - h / 2, w, h, X(0.5)); cx.fill(); cx.fillStyle = '#12200f'; cx.fillText(text, x, y + X(0.1));
+}
+function draw() {
+  field();
+  if (review) {
+    const s = review.scene, from = s.us.find(p => p.n === s.from);
+    if (review.pick) arrow(from, s.us.find(p => p.n === review.pick.n), '#ffc83d', false);
+    arrow(from, s.aim, '#ffffff', true);
+    for (const o of s.opp) opponent(o, 1);
+    for (const p of s.us) disc(p.x, p.y, '#fff', '#12331f', p.n, 1, p === from ? p.face : null);
+    tag('تمريرتك', s.aim, '#ffffff');
+    if (review.pick) tag('كان مفتوحاً', s.us.find(p => p.n === review.pick.n), '#ffc83d');
+    return;
+  }
+  const v = g || demo, me = S.eyes(v), live = mode === 'play';
+  if (live) {                               // darken what this player cannot see
+    const f = -me.face, r = X(130);
+    cx.fillStyle = 'rgba(4,32,20,.58)'; cx.beginPath(); cx.moveTo(X(me.x), Y(me.y)); cx.arc(X(me.x), Y(me.y), r, f + S.SEE, f - S.SEE + Math.PI * 2); cx.fill();
+  }
+  for (const o of v.opp) if (!live || S.visible(v, o)) opponent(o, 1); else if (o.seen) opponent(o.seen, Math.max(0.35, 1 - (v.t - o.seen.t) * 0.2), true);
+  for (const p of v.us) {
+    if (p === me && live) { cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.35); cx.beginPath(); cx.arc(X(p.x), Y(p.y), X(2.35), 0, 7); cx.stroke(); }
+    disc(p.x, p.y, '#fff', '#12331f', p.n, 1, p === me ? p.face : null);
+  }
+  if (live && v.queued) { const q = v.queued; cx.strokeStyle = '#fff'; cx.lineWidth = X(0.25); cx.beginPath(); cx.arc(X(q.x), Y(q.y), X(2.2), 0, 7); cx.stroke(); }
+  if (!calm) trail.forEach((b, i) => { cx.globalAlpha = i / trail.length * 0.4; cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(X(b.x), Y(b.y), X(0.45), 0, 7); cx.fill(); });
+  cx.globalAlpha = 1; cx.fillStyle = '#ffc83d'; cx.strokeStyle = '#12331f'; cx.lineWidth = X(0.2); cx.beginPath(); cx.arc(X(v.ball.x), Y(v.ball.y), X(0.72), 0, 7); cx.fill(); cx.stroke();
+  if (live) {                               // time left runs along the exit line
+    cx.strokeStyle = '#fff'; cx.lineWidth = X(0.4); cx.beginPath(); cx.moveTo(X(S.W), Y(S.EXIT)); cx.lineTo(X(S.W * (1 - v.t / S.LIMIT)), Y(S.EXIT)); cx.stroke();
+  }
+}
+let seed = 5;
+const demo = S.create('narrow', () => (seed = seed * 16807 % 2147483647) / 2147483647);
+for (let i = 0; i < 50; i++) S.step(demo, 1 / 60);
+
+function size() { const r = cv.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); scale = cv.width / S.W; }
+const ro = new ResizeObserver(size); ro.observe(cv);
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (mode === 'play') {
+    acc += dt;
+    while (acc >= 1 / 60 && mode === 'play') {
+      acc -= 1 / 60; control(); S.step(g, 1 / 60);
+      for (const e of g.events.splice(0)) { if (e === 'kick') thump(170, 0.09, 0.3); if (e === 'touch') thump(110, 0.06, 0.2); }
+      if (g.phase !== 'play') finish();
+    }
+    if (g.holder) trail = []; else { trail.push({ x: g.ball.x, y: g.ball.y }); if (trail.length > 12) trail.shift(); }
+  }
+  draw(); requestAnimationFrame(frame);
+}
+function boot(d) {
+  if (d && Array.isArray(d.round) && d.round.length) { round = d.round; order = d.order; if (round.length < TRIES) say('أكمل جولتك', `<p>لعبت ${round.length} من ${TRIES} محاولات.</p>`, 'المحاولة التالية'); }
+  drawTries(); size(); requestAnimationFrame(t => { last = t; frame(t); });
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ round, order }));
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+window.coachPro = { get game() { return g; }, get mode() { return mode; } };   // read by the browser check
+}
+</script>
+</body>
+</html>
