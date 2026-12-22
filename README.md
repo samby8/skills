@@ -19,6 +19,8 @@ Each skill is self-contained in its own folder with a `SKILL.md` file containing
 
 Many skills in this repo are open source (Apache 2.0). We've also included the document creation & editing skills that power [Claude's document capabilities](https://www.anthropic.com/news/create-files) under the hood in the [`skills/docx`](./skills/docx), [`skills/pdf`](./skills/pdf), [`skills/pptx`](./skills/pptx), and [`skills/xlsx`](./skills/xlsx) subfolders. These are also open source (Apache 2.0), and we wanted to share them with developers as a reference for more complex skills that are actively used in a production AI application.
 
+The `game-anything`, `game-tools` and `ga-*` skills come from [HKUDS/Game-Anything](https://github.com/HKUDS/Game-Anything/tree/9f2d2a162c83790c6dd392ee0f4a627d0344ee91) (MIT). Start with [`skills/ga-start`](./skills/ga-start). Some of their scripts need the full Game-Anything toolkit, which is not included here.
+
 ## Disclaimer
 
 **These skills are provided for demonstration and educational purposes only.** While some of these capabilities may be available in Claude, the implementations and behaviors you receive from Claude may differ from what is shown in these skills. These skills are meant to illustrate patterns and possibilities. Always test skills thoroughly in your own environment before relying on them for critical tasks.
