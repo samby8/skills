@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Coach Pro الخروج من الضغط</title>
-<meta name="claude:search" content="لعبة تدريب قرار تكتيكي في كرة القدم بالعربية. اللاعب يخرج بالكرة من الخلف تحت ضغط الخصم: يمسح بنظره قبل الاستلام ثم يمرر أو يتقدم، وبعد كل محاولة يرى ما كان مفتوحاً. ملعب من الأعلى بألوان العشب والأصفر. Arabic football build-up and scanning trainer, top-down tactics game.">
+<title>Coach Pro مواقف تكتيكية</title>
+<meta name="claude:search" content="لعبة تدريب قرار تكتيكي في كرة القدم بالعربية من ثلاثة مواقف: الخروج من الضغط، والهجمة المرتدة، والضغط بعد فقد الكرة. يلعب المتدرب الموقف مباشرة، وبعد كل خطأ يرى ما كان مفتوحاً لحظة قراره. ملعب من الأعلى بألوان العشب والأصفر. Arabic football decision trainer: build-up, counter-attack, counter-press, top-down tactics game.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -19,6 +19,9 @@ canvas{width:100%;height:100%;display:block;border-radius:6px;touch-action:none;
 canvas:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 h1{font-size:34px;line-height:1.1;margin:8px 0 2px;font-weight:800}
 header p{margin:0;color:var(--mute)}
+nav{display:flex;gap:4px;margin-top:14px;background:var(--deep);border-radius:8px;padding:4px}
+nav button{flex:1;min-height:44px;padding:4px 6px;border:0;border-radius:6px;background:none;color:var(--mute);font-weight:700;font-size:16px;line-height:1.2;cursor:pointer}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--deep)}
 .tries{display:flex;gap:6px;padding:0;margin:14px 0 0;list-style:none}
 .tries li{flex:1;height:12px;border-radius:3px;background:var(--line)}
 .tries .won{background:var(--good)}.tries .lost{background:repeating-linear-gradient(45deg,var(--bad) 0 4px,#8c3f36 4px 8px)}.tries .now{box-shadow:0 0 0 2px var(--acc)}
@@ -28,60 +31,88 @@ header p{margin:0;color:var(--mute)}
 .say dt{font-weight:800;color:var(--acc)}.say dd{margin:0}
 .go{min-height:52px;padding:0 26px;border:0;border-radius:8px;background:var(--acc);color:#1d1600;font-weight:800;font-size:19px;cursor:pointer}
 .go:hover{background:#ffd566}
-button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .set{align-self:end;display:flex;flex-wrap:wrap;gap:10px;border-top:1px solid var(--line);padding-top:12px}
 .set label{flex:1 1 130px;font-size:15px;color:var(--mute)}
 .set select{display:block;width:100%;min-height:44px;font-size:16px;margin-top:3px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--deep);color:var(--ink)}
 @media(max-width:760px){
  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:none;align-content:start;gap:10px;padding:10px 16px}
- header{display:flex;align-items:center;gap:14px}header p{display:none}h1{font-size:22px;margin:0;flex:none}.tries{flex:1;margin:0;gap:4px}
- .pitch{grid-row:auto;height:auto;min-height:0;width:min(100%,calc((100svh - 130px)*60/70));margin:auto}
+ header{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 14px}header p{display:none}h1{font-size:22px;margin:0}nav{grid-area:2/1/3/3;margin:0}.tries{grid-area:1/2;margin:0;gap:4px}
+ .pitch{grid-row:auto;height:auto;min-height:0;width:min(100%,calc((100svh - 185px)*60/70));margin:auto}
 }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <div><h1>الخروج من الضغط</h1><p>Coach Pro، تدريب القرار قبل الاستلام</p></div>
+    <div><h1>Coach Pro</h1><p>اقرأ الموقف، ثم قرّر</p></div>
+    <nav id="sits" aria-label="الموقف"><button data-s="press">الخروج من الضغط</button><button data-s="break">الهجمة المرتدة</button><button data-s="counter">الضغط بعد الفقد</button></nav>
     <ol class="tries" id="tries" aria-label="محاولات الجولة"></ol>
   </header>
-  <div class="pitch"><canvas id="c" tabindex="0" role="application" aria-label="الملعب. مرّر بالضغط على زميل أو بكتابة رقمه، والصفر للرقم 10. الأسهم للتقدم بالكرة أو للنظر."></canvas></div>
+  <div class="pitch"><canvas id="c" tabindex="0" role="application" aria-label="الملعب. الأسهم للحركة أو للنظر. عند الهجوم، مرّر بالضغط على زميل أو بكتابة رقمه: الصفر للرقم 10، والواحد في المرتدة للرقم 11."></canvas></div>
   <section class="say" id="say" aria-live="polite">
-    <h2 id="head">أوصل الكرة فوق الخط الأصفر</h2>
-    <div id="body">
-      <dl>
-        <dt>انظر</dt><dd id="howlook"></dd>
-        <dt>مرّر</dt><dd>اضغط على زميلك. تقدر تضغط والكرة في الطريق لتلعبها من لمسة.</dd>
-        <dt>تقدّم</dt><dd>اضغط مطولاً على الاتجاه الذي تريده والكرة معك.</dd>
-      </dl>
-      <p>لا ترى إلا ما أمام اللاعب. الخصم الذي خارج نظرك يظهر باهتاً في آخر مكان رأيته فيه.</p>
-    </div>
+    <h2 id="head"></h2>
+    <div id="body"></div>
     <button class="go" id="go">ابدأ</button>
   </section>
   <div class="set">
     <label>قوة الخصم<select id="level"><option value="u12">تحت 12</option><option value="u16">تحت 16</option><option value="pro">الكبار</option></select></label>
-    <label>شكل الضغط<select id="press"><option value="mix">متغيّر، اقرأه بنفسك</option><option value="man">رجل لرجل</option><option value="narrow">ضيّق في العمق</option><option value="wide">يقفل الأطراف</option></select></label>
+    <label><span id="presslabel">شكل الضغط</span><select id="press"></select></label>
   </div>
 </div>
 <script src="sim.js"></script>
+<script src="counter.js"></script>
 <script>
 {
-const S = CoachSim, $ = i => document.getElementById(i), cv = $('c'), cx = cv.getContext('2d');
+const S = CoachSim, C = CoachCounter, $ = i => document.getElementById(i), cv = $('c'), cx = cv.getContext('2d');
 const TRIES = 8, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const touch = matchMedia('(pointer:coarse)').matches;
-$('howlook').textContent = touch ? 'والكرة في الطريق إليك، اسحب إصبعك إلى الجهة التي تريد كشفها.' : 'والكرة في الطريق إليك، حرّك المؤشر إلى الجهة التي تريد كشفها.';
-const PRESS = {
-  man: ['رجل لرجل', 'كل لاعب له مراقب. اجذب مراقبك بالكرة، ثم العب للزميل الذي تركه.'],
-  narrow: ['ضيّق في العمق', 'تكدّسوا في الوسط، فالمساحة عند الظهيرين 2 و3.'],
-  wide: ['يقفل الأطراف', 'ظهيراك مراقبان، فالمساحة في العمق عند 6 ثم 8 و10.'],
+const LOOK = `<dt>انظر</dt><dd>والكرة في الطريق إليك، ${touch ? 'اسحب إصبعك' : 'حرّك المؤشر'} إلى الجهة التي تريد كشفها.</dd>`;
+const PASS = '<dt>مرّر</dt><dd>اضغط على زميلك. تقدر تضغط والكرة في الطريق لتلعبها من لمسة.</dd><dt>تقدّم</dt><dd>اضغط مطولاً على الاتجاه الذي تريده والكرة معك.</dd>';
+// each shape: [name, tip after the attempt, question for the player]
+const SITS = {
+  press: {
+    modes: S.MODES, make: S.create, step: S.step, limit: S.LIMIT, line: S.EXIT, label: 'شكل الضغط',
+    goal: 'أوصل الكرة فوق الخط الأصفر', cue: ['امسح قبل أن تستلم', 'أين الضغط؟ ومن تركوه خلفهم؟'], won: { exit: 'خرجت من الضغط' },
+    help: `<dl>${LOOK}${PASS}</dl><p>لا ترى إلا ما أمام اللاعب. الخصم الذي خارج نظرك يظهر باهتاً في آخر مكان رأيته فيه.</p>`,
+    shapes: {
+      man: ['رجل لرجل', 'كل لاعب له مراقب. اجذب مراقبك بالكرة، ثم العب للزميل الذي تركه.', 'كيف تعرف قبل الاستلام أن الضغط رجل لرجل؟'],
+      narrow: ['ضيّق في العمق', 'تكدّسوا في الوسط، فالمساحة عند الظهيرين 2 و3.', 'كيف تعرف قبل الاستلام أن الضغط ضيّق في العمق؟'],
+      wide: ['يقفل الأطراف', 'ظهيراك مراقبان، فالمساحة في العمق عند 6 ثم 8 و10.', 'كيف تعرف قبل الاستلام أن الأطراف مقفلة؟'],
+    },
+  },
+  break: {
+    modes: S.BREAK_MODES, make: S.createBreak, step: S.step, limit: 12, line: S.BOX, label: 'حركة الدفاع',
+    goal: 'أدخل الكرة إلى منطقة التسديد', cue: ['استعدتم الكرة، انطلقوا', 'كم مدافعاً أمامك؟ ومن أي جهة المساحة؟'], won: { exit: 'وصلت إلى منطقة التسديد' },
+    help: `<dl>${PASS}<dt>تسلّل</dt><dd>لا تمرّر لزميل تجاوز آخر مدافع.</dd></dl><p>لديك 12 ثانية، ومدافعان يلاحقانك من الخلف. التقدم يجذب المدافع، والتأخر يعيد الدفاع كله.</p>`,
+    shapes: {
+      drop: ['متراجع', 'أغلقوا العمق وتراجعوا. وسّع اللعب للجناح، وعندما يخرجون إليه أعد الكرة إلى الداخل.', 'متى تمرّر أمام دفاع يتراجع ولا يخرج إليك؟'],
+      step: ['مدافع يخرج إليك', 'خرج أحدهم مبكراً وترك مكانه. العب للرقم 9 قبل أن يصلك.', 'ما العلامة التي تخبرك أن المدافع سيخرج إليك؟'],
+      shift: ['مائل إلى جهة الكرة', 'مالوا كلهم إلى جهة الكرة، فالجناح البعيد وحده.', 'كيف تعرف أن الجناح البعيد حر؟'],
+    },
+  },
+  counter: {
+    modes: C.MODES, make: C.create, step: C.step, limit: C.LIMIT, line: C.GOAL + 8, label: 'الزميل الحر للخصم',
+    goal: 'امنعهم من تجاوز الخط الأصفر', cue: ['فقدتم الكرة، اضغط', 'من منهم بلا رقابة؟ اقفل الخط إليه وأنت تقترب.'],
+    won: { cut: 'قطعت التمريرة', regain: 'استعدت الكرة', back: 'أجبرته على الرجوع' },
+    help: '<dl><dt>تحرّك</dt><dd>أنت الرقم 8. اضغط على المكان الذي تريد الجري إليه، أو اسحب ليتبعك اللاعب.</dd><dt>اقفل</dt><dd>لاعب واحد من الخصم بلا رقابة. ادخل بينه وبين الكرة، ثم اقترب.</dd></dl><p>من يجرِ مباشرة نحو الكرة يفتح التمريرة خلفه. لديك 7 ثوانٍ.</p>',
+    shapes: {
+      near: ['القريب على الطرف', 'الحر كان الأقرب على الطرف. ابدأ ضغطك من الخارج إلى الداخل.', 'من أي جهة تبدأ الضغط إذا كان الحر على الطرف القريب؟'],
+      middle: ['في العمق', 'الحر كان في العمق، وهو أخطر ممر. اقترب من الأمام وادفعه إلى الطرف.', 'لماذا نقفل العمق قبل الطرف؟'],
+      far: ['البعيد في الجهة الأخرى', 'الحر كان في الجهة الأخرى. ابدأ ضغطك من الداخل لتمنع نقل اللعب.', 'كيف تمنع نقل اللعب وأنت تضغط؟'],
+    },
+  },
 };
-const WHY = { cut: 'انقطعت التمريرة', tackle: 'افتُكّت الكرة منك', out: 'خرجت الكرة من الملعب', time: 'انتهت 25 ثانية' };
-let g = null, mode = 'intro', round = [], order = [], scale = 1, dpr = 1, last = 0, acc = 0, review = null, press = null, trail = [], audio = null, keys = {};
+const WHY = { cut: 'انقطعت التمريرة', tackle: 'افتُكّت الكرة منك', out: 'خرجت الكرة من الملعب', offside: 'تسلّل', through: 'مرّت الكرة من ضغطك', run: 'تقدّم بالكرة دون ضغط' };
+const why = x => x === 'time' ? `انتهت ${sit.limit} ${sit.limit > 10 ? 'ثانية' : 'ثوانٍ'}` : WHY[x];
+let key = 'press', sit = SITS.press;
+let g = null, mode = 'intro', round = [], order = [], scale = 1, dpr = 1, last = 0, acc = 0, review = null, press = null, trail = [], audio = null, keys = {}, demo = null;
 let best = {};
 try { best = JSON.parse(localStorage.getItem('coachpro') || '{}'); } catch {}
 $('level').value = S.LEVELS[best.level] ? best.level : 'u16';
-$('press').value = PRESS[best.press] ? best.press : 'mix';
-const save = () => { best.level = $('level').value; best.press = $('press').value; try { localStorage.setItem('coachpro', JSON.stringify(best)); } catch {} };
+// 'press' keeps its first names so rounds saved by the earlier version still count
+const pickKey = () => (key === 'press' ? 'press' : key + 'Shape'), scoreKey = () => (key === 'press' ? '' : key + ':') + $('level').value + ':' + $('press').value;
+const save = () => { best.sit = key; best.level = $('level').value; best[pickKey()] = $('press').value; try { localStorage.setItem('coachpro', JSON.stringify(best)); } catch {} };
 
 function thump(f, len, vol) {
   if (!audio) return;
@@ -93,7 +124,7 @@ function thump(f, len, vol) {
 
 function shuffle() {                       // every press appears, never the same one three times running
   const bag = [];
-  while (bag.length < TRIES) bag.push(...[...S.MODES].sort(() => Math.random() - 0.5));
+  while (bag.length < TRIES) bag.push(...[...sit.modes].sort(() => Math.random() - 0.5));
   return bag.slice(0, TRIES);
 }
 function drawTries() {
@@ -106,9 +137,9 @@ function start() {
   if (!audio) try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
   if (round.length >= TRIES) round = [];
   if (!round.length) order = shuffle();
-  g = S.create($('press').value === 'mix' ? order[round.length] : $('press').value, Math.random, $('level').value);
+  g = sit.make($('press').value === 'mix' ? order[round.length] : $('press').value, Math.random, $('level').value);
   mode = 'play'; review = null; press = null; trail = []; acc = 0;
-  say('امسح قبل أن تستلم', '<p>أين الضغط؟ ومن تركوه خلفهم؟</p>', null);
+  say(sit.cue[0], `<p>${sit.cue[1]}</p>`, null);
   drawTries(); cv.focus({ preventScroll: true });
 }
 function say(h, html, button) { $('head').textContent = h; $('body').innerHTML = html; $('go').hidden = !button; if (button) $('go').textContent = button; }
@@ -119,13 +150,19 @@ function finish() {
   thump(won ? 520 : 150, won ? 0.35 : 0.3, 0.25);
   mode = 'review';
   let line = '';
-  if (g.last) {
+  if (key === 'counter') {
+    if (g.why === 'through') { review = { scene: g.last }; line = 'الصورة لحظة تمريرتهم، والدائرة الصفراء مكانك الذي يقفلها.'; }
+    else if (g.why === 'run') line = 'أمّنت المساحة لكن لم يضغط أحد على الكرة. اقترب منه وأنت تقفل الخط.';
+    else if (g.why === 'time') line = 'اقترب أكثر. ضغطك هو ما يجبره على القرار.';
+    else line = `خلال ${g.t.toFixed(1)} ث.`;
+  } else if (g.last) {
     const rated = S.rate(g.last), open = rated.filter(o => o.open), pick = open.find(o => o.n !== g.last.to) || null;
     const mine = rated.find(o => o.n === g.last.to);
     if (!won) {
       review = { scene: g.last, pick };
       const lead = g.why === 'tackle' ? 'الصورة قبل التمريرة الأخيرة' : 'الصورة لحظة قرارك';
-      if (g.why === 'cut' && pick) line = `${lead}: الرقم ${pick.n} كان مفتوحاً${mine && mine.open ? '، وتمريرتك كانت ممكنة لكن المدافع قرأها' : ''}.`;
+      if (g.why === 'offside') line = `الرقم ${g.last.to} كان خلف آخر مدافع. مرّر أبكر، أو تقدّم حتى يعود إلى الخط.`;
+      else if (g.why === 'cut' && pick) line = `${lead}: الرقم ${pick.n} كان مفتوحاً${mine && mine.open ? '، وتمريرتك كانت ممكنة لكن المدافع قرأها' : ''}.`;
       else if (g.why === 'cut') line = `${lead}: لا يوجد زميل مفتوح. كان الحل أبكر، بتمريرة أسرع أو بالتقدم بالكرة.`;
       else if (g.why === 'tackle') line = 'احتفظت بالكرة أطول مما يسمح به الضغط. قرّر قبل أن تصلك.';
       else if (g.why === 'time') line = 'حافظت على الكرة دون تقدّم. ابحث عن تمريرة تتجاوز لاعباً من الخصم.';
@@ -133,20 +170,20 @@ function finish() {
       if (g.why === 'tackle' || g.why === 'time') review = null;
     }
   } else if (!won) line = 'لم تمرّر. أول مهاجم يضغط يترك خلفه زميلاً حراً.';
-  if (won) line = `${g.passes === 0 ? 'دون تمرير' : g.passes === 1 ? 'بتمريرة واحدة' : g.passes === 2 ? 'بتمريرتين' : g.passes <= 10 ? `بـ ${g.passes} تمريرات` : `بـ ${g.passes} تمريرة`} خلال ${Math.round(g.t)} ث.`;
-  const [name, tip] = PRESS[g.mode];
-  const shape = `<dl><dt>الضغط</dt><dd>${name}. ${tip}</dd></dl>`;
+  if (won && key !== 'counter') line = `${g.passes === 0 ? 'دون تمرير' : g.passes === 1 ? 'بتمريرة واحدة' : g.passes === 2 ? 'بتمريرتين' : g.passes <= 10 ? `بـ ${g.passes} تمريرات` : `بـ ${g.passes} تمريرة`} خلال ${Math.round(g.t)} ث.`;
+  const [name, tip] = sit.shapes[g.mode];
+  const shape = `<dl><dt>${sit.label}</dt><dd>${name}. ${tip}</dd></dl>`;
   if (round.length >= TRIES) return summary(won, line);
-  say(won ? 'خرجت من الضغط' : WHY[g.why], `<p>${line}</p>${shape}`, 'المحاولة التالية');
+  say(won ? sit.won[g.why] : why(g.why), `<p>${line}</p>${shape}`, 'المحاولة التالية');
   drawTries();
 }
 function summary(won, line) {
   const wins = round.filter(r => r.won).length, rec = round.reduce((s, r) => s + r.rec, 0), scans = round.reduce((s, r) => s + r.scans, 0);
-  const key = $('level').value + ':' + $('press').value, old = best[key];
-  best[key] = Math.max(old || 0, wins); save();
-  const by = S.MODES.map(m => { const a = round.filter(r => r.mode === m); return a.length ? `<dt>${PRESS[m][0]}</dt><dd>${a.filter(r => r.won).length} من ${a.length}</dd>` : ''; }).join('');
-  const worst = S.MODES.filter(m => round.some(r => r.mode === m && !r.won)).sort((a, b) => round.filter(r => r.mode === b && !r.won).length - round.filter(r => r.mode === a && !r.won).length)[0];
-  say(`خرجت ${wins} من ${TRIES}`, `<p>${won ? 'المحاولة الأخيرة نجحت' : WHY[round[TRIES - 1].why]}. ${line}</p><dl>${by}<dt>مسح قبل الاستلام</dt><dd>${scans} من ${rec}</dd>${old !== undefined ? `<dt>أفضل جولة سابقة</dt><dd>${old} من ${TRIES}</dd>` : ''}</dl><p>${worst ? `سؤال للاعب: كيف تعرف قبل الاستلام أن الضغط ${PRESS[worst][0]}؟` : 'سؤال للاعب: ما العلامة التي قرأتها قبل الاستلام؟'}</p>`, 'جولة جديدة');
+  const sk = scoreKey(), old = best[sk];
+  best[sk] = Math.max(old || 0, wins); save();
+  const by = sit.modes.map(m => { const a = round.filter(r => r.mode === m); return a.length ? `<dt>${sit.shapes[m][0]}</dt><dd>${a.filter(r => r.won).length} من ${a.length}</dd>` : ''; }).join('');
+  const worst = sit.modes.filter(m => round.some(r => r.mode === m && !r.won)).sort((a, b) => round.filter(r => r.mode === b && !r.won).length - round.filter(r => r.mode === a && !r.won).length)[0];
+  say(`نجحت ${wins} من ${TRIES}`, `<p>${won ? 'المحاولة الأخيرة نجحت' : why(round[TRIES - 1].why)}. ${line}</p><dl>${by}${rec ? `<dt>مسح قبل الاستلام</dt><dd>${scans} من ${rec}</dd>` : ''}${old !== undefined ? `<dt>أفضل جولة سابقة</dt><dd>${old} من ${TRIES}</dd>` : ''}</dl><p>سؤال للاعب: ${worst ? sit.shapes[worst][2] : 'ما العلامة التي بنيت عليها قرارك؟'}</p>`, 'جولة جديدة');
   drawTries();
 }
 
@@ -167,6 +204,7 @@ const release = e => {
   if (!press || press.id !== e.pointerId) return;
   const tap = !press.drag && e.type === 'pointerup', p = at(e);
   press = null; if (!g) return;
+  if (key === 'counter') { g.go = tap ? p : null; return; }
   g.carry = null; if (e.pointerType !== 'mouse') g.look = null;
   if (tap && mode === 'play') {
     const me = S.eyes(g), mate = g.us.filter(q => q !== me).sort((a, b) => S.dist(a, p) - S.dist(b, p))[0];
@@ -180,15 +218,35 @@ const ARROWS = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowR
 cv.addEventListener('keydown', e => {
   if (mode !== 'play') return;
   if (ARROWS[e.key]) { keys[e.key] = true; e.preventDefault(); return; }
-  const d = '٠١٢٣٤٥٦٧٨٩'.indexOf(e.key), n = d >= 0 ? d : /^\d$/.test(e.key) ? +e.key : -1, mate = g.us.find(p => p.n === (n || 10));
+  if (key === 'counter') return;
+  const d = '٠١٢٣٤٥٦٧٨٩'.indexOf(e.key), n = d >= 0 ? d : /^\d$/.test(e.key) ? +e.key : -1, mate = g.us.find(p => p.n === (n || 10)) || (n === 1 && g.us.find(p => p.n === 11));
   if (n >= 0 && mate) { e.preventDefault(); S.pass(g, mate); }
 });
-addEventListener('keyup', e => { if (keys[e.key]) { delete keys[e.key]; if (g) g.carry = g.look = null; } });
-addEventListener('blur', () => { keys = {}; press = null; if (g) g.carry = g.look = null; });
+addEventListener('keyup', e => { if (keys[e.key]) { delete keys[e.key]; if (g) g.carry = g.look = g.go = null; } });
+addEventListener('blur', () => { keys = {}; press = null; if (g) g.carry = g.look = g.go = null; });
 $('go').onclick = start;
-for (const i of ['level', 'press']) $(i).onchange = () => { save(); round = []; g = null; mode = 'intro'; review = null; say('جولة جديدة بهذا الضبط', `<p>${TRIES} محاولات، وكل محاولة 25 ثانية.</p>`, 'ابدأ'); drawTries(); };
+function choose(k) {                        // switch situation and show its instructions
+  key = SITS[k] ? k : 'press'; sit = SITS[key];
+  for (const b of document.querySelectorAll('#sits button')) b.setAttribute('aria-pressed', b.dataset.s === key);
+  $('presslabel').textContent = sit.label;
+  $('press').innerHTML = '<option value="mix">متغيّر، اقرأه بنفسك</option>' + sit.modes.map(m => `<option value="${m}">${sit.shapes[m][0]}</option>`).join('');
+  $('press').value = sit.shapes[best[pickKey()]] ? best[pickKey()] : 'mix';
+  let seed = 5;
+  demo = sit.make(sit.modes[1], () => (seed = seed * 16807 % 2147483647) / 2147483647);
+  for (let i = 0; i < 40; i++) sit.step(demo, 1 / 60);
+  reset(sit.goal, sit.help);
+}
+function reset(h, html) { round = []; g = null; mode = 'intro'; review = press = null; keys = {}; trail = []; say(h, html, 'ابدأ'); drawTries(); }
+$('sits').onclick = e => { const b = e.target.closest('button'); if (b) { choose(b.dataset.s); save(); } };
+for (const i of ['level', 'press']) $(i).onchange = () => { save(); reset(sit.goal, `<p>جولة جديدة بهذا الضبط: ${TRIES} محاولات، وكل محاولة ${sit.limit} ${sit.limit > 10 ? 'ثانية' : 'ثوانٍ'}.</p>`); };
 
 function control() {
+  if (key === 'counter') {
+    if (press && (press.drag || performance.now() - press.t > 120)) { press.drag = true; g.go = press.p; }
+    const k = Object.keys(keys);
+    if (k.length) { const v = k.reduce((a, q) => [a[0] + ARROWS[q][0], a[1] + ARROWS[q][1]], [0, 0]); g.go = { x: g.me.x + v[0] * 6, y: g.me.y + v[1] * 6 }; }
+    return;
+  }
   if (press && (press.drag || performance.now() - press.t > 180)) { press.drag = true; g.look = press.p; g.carry = g.holder ? press.p : null; }
   const k = Object.keys(keys);
   if (k.length) { const me = S.eyes(g), v = k.reduce((a, q) => [a[0] + ARROWS[q][0], a[1] + ARROWS[q][1]], [0, 0]), p = { x: me.x + v[0] * 8, y: me.y + v[1] * 8 }; g.look = p; g.carry = g.holder ? p : null; }
@@ -200,10 +258,15 @@ function field() {
   for (let i = 0; i < 10; i++) { cx.fillStyle = i % 2 ? '#2f8a52' : '#2a7f4b'; cx.fillRect(0, X(i * 7), X(S.W), X(7) + 1); }
   cx.strokeStyle = 'rgba(255,255,255,.55)'; cx.lineWidth = X(0.18);
   cx.strokeRect(X(0.3), X(0.3), X(S.W - 0.6), X(S.H - 0.6));
-  cx.strokeRect(X(12), Y(16.5), X(36), X(16.2)); cx.strokeRect(X(21), Y(5.5), X(18), X(5.2));
-  cx.beginPath(); cx.arc(X(30), Y(11), X(9), Math.PI + 0.65, -0.65); cx.stroke();
-  cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.4); cx.beginPath(); cx.moveTo(0, Y(S.EXIT)); cx.lineTo(X(S.W), Y(S.EXIT)); cx.stroke();
+  const up = key === 'break', f = y => Y(up ? S.H - y : y);   // the counter-attack shows the opponent's goal
+  const box = (x, y, w) => cx.strokeRect(X(x), Math.min(f(0.3), f(y)), X(w), X(y - 0.3));
+  box(12, 16.5, 36); box(21, 5.5, 18);
+  cx.beginPath(); if (up) cx.arc(X(30), f(11), X(9), 0.65, Math.PI - 0.65); else cx.arc(X(30), f(11), X(9), Math.PI + 0.65, -0.65); cx.stroke();
+  cx.fillStyle = '#fff'; cx.fillRect(X(26.3), up ? 0 : Y(0) - X(0.6), X(7.4), X(0.6));
+  if (up) { cx.fillStyle = 'rgba(255,200,61,.16)'; cx.fillRect(X(12), 0, X(36), Y(S.BOX)); }
+  cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.4); cx.beginPath(); cx.moveTo(X(lineX()[0]), Y(sit.line)); cx.lineTo(X(lineX()[1]), Y(sit.line)); cx.stroke();
 }
+const lineX = () => (key === 'break' ? [12, 48] : [0, S.W]);
 function disc(x, y, fill, ink, label, alpha = 1, face = null) {
   cx.globalAlpha = alpha;
   if (face !== null) {                      // shoulders show which way the body is open
@@ -228,15 +291,26 @@ function arrow(a, b, color, dash) {
   cx.beginPath(); cx.moveTo(X(a.x), Y(a.y)); cx.lineTo(ex, ey); cx.stroke(); cx.setLineDash([]);
   cx.beginPath(); cx.moveTo(ex + Math.cos(t) * X(0.8), ey + Math.sin(t) * X(0.8)); cx.lineTo(ex + Math.cos(t + 2.4) * X(1.2), ey + Math.sin(t + 2.4) * X(1.2)); cx.lineTo(ex + Math.cos(t - 2.4) * X(1.2), ey + Math.sin(t - 2.4) * X(1.2)); cx.fill();
 }
-function tag(text, p, color) {
+function tag(text, p, color, below) {
   cx.font = `800 ${Math.max(X(2), 13 * dpr)}px Tajawal, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-  const w = cx.measureText(text).width + X(1.6), h = Math.max(X(3), 20 * dpr), x = Math.min(Math.max(X(p.x), w / 2 + 4), X(S.W) - w / 2 - 4), y = Y(p.y) - X(2) - h / 2 < 4 ? Y(p.y) + X(2.2) + h / 2 : Y(p.y) - X(2) - h / 2;
+  const w = cx.measureText(text).width + X(1.6), h = Math.max(X(3), 20 * dpr), x = Math.min(Math.max(X(p.x), w / 2 + 4), X(S.W) - w / 2 - 4), y = below || Y(p.y) - X(2) - h / 2 < 4 ? Y(p.y) + X(2.2) + h / 2 : Y(p.y) - X(2) - h / 2;
   cx.fillStyle = color; cx.beginPath(); cx.roundRect(x - w / 2, y - h / 2, w, h, X(0.5)); cx.fill(); cx.fillStyle = '#12200f'; cx.fillText(text, x, y + X(0.1));
 }
 function draw() {
   field();
+  if (review && key === 'counter') {
+    const s = review.scene, d = S.dist(s.from, s.to), k = 3 / d, spot = { x: s.from.x + (s.to.x - s.from.x) * k, y: s.from.y + (s.to.y - s.from.y) * k };
+    arrow(s.from, s.to, '#ffffff', true);
+    cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.5); cx.beginPath(); cx.arc(X(spot.x), Y(spot.y), X(1.9), 0, 7); cx.stroke();
+    for (const o of s.opp) opponent(o, 1);
+    for (const p of s.us) disc(p.x, p.y, '#fff', '#12331f', p.n);
+    cx.fillStyle = '#ffc83d'; cx.beginPath(); cx.arc(X(s.from.x), Y(s.from.y), X(0.72), 0, 7); cx.fill();
+    tag('الحر', s.to, '#ffffff', true);
+    return;
+  }
   if (review) {
     const s = review.scene, from = s.us.find(p => p.n === s.from);
+    if (g.why === 'offside') { cx.strokeStyle = '#ff8a7a'; cx.lineWidth = X(0.35); cx.setLineDash([X(1), X(0.8)]); cx.beginPath(); cx.moveTo(0, Y(S.offsideLine(s.opp))); cx.lineTo(X(S.W), Y(S.offsideLine(s.opp))); cx.stroke(); cx.setLineDash([]); }
     if (review.pick) arrow(from, s.us.find(p => p.n === review.pick.n), '#ffc83d', false);
     arrow(from, s.aim, '#ffffff', true);
     for (const o of s.opp) opponent(o, 1);
@@ -245,27 +319,23 @@ function draw() {
     if (review.pick) tag('كان مفتوحاً', s.us.find(p => p.n === review.pick.n), '#ffc83d');
     return;
   }
-  const v = g || demo, me = S.eyes(v), live = mode === 'play';
-  if (live) {                               // darken what this player cannot see
+  const v = g || demo, def = key === 'counter', me = def ? v.me : S.eyes(v), live = mode === 'play';
+  if (live && !def) {                               // darken what this player cannot see
     const f = -me.face, r = X(130);
     cx.fillStyle = 'rgba(4,32,20,.58)'; cx.beginPath(); cx.moveTo(X(me.x), Y(me.y)); cx.arc(X(me.x), Y(me.y), r, f + S.SEE, f - S.SEE + Math.PI * 2); cx.fill();
   }
-  for (const o of v.opp) if (!live || S.visible(v, o)) opponent(o, 1); else if (o.seen) opponent(o.seen, Math.max(0.35, 1 - (v.t - o.seen.t) * 0.2), true);
+  for (const o of v.opp) if (!live || def || S.visible(v, o)) opponent(o, 1); else if (o.seen) opponent(o.seen, Math.max(0.35, 1 - (v.t - o.seen.t) * 0.2), true);
   for (const p of v.us) {
-    if (p === me && live) { cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.35); cx.beginPath(); cx.arc(X(p.x), Y(p.y), X(2.35), 0, 7); cx.stroke(); }
+    if (p === me && live) { cx.strokeStyle = '#ffc83d'; cx.lineWidth = X(0.35); cx.beginPath(); cx.arc(X(p.x), Y(p.y), X(2.35), 0, 7); cx.stroke(); if (def && v.go) { cx.beginPath(); cx.arc(X(v.go.x), Y(v.go.y), X(0.6), 0, 7); cx.stroke(); } }
     disc(p.x, p.y, '#fff', '#12331f', p.n, 1, p === me ? p.face : null);
   }
   if (live && v.queued) { const q = v.queued; cx.strokeStyle = '#fff'; cx.lineWidth = X(0.25); cx.beginPath(); cx.arc(X(q.x), Y(q.y), X(2.2), 0, 7); cx.stroke(); }
   if (!calm) trail.forEach((b, i) => { cx.globalAlpha = i / trail.length * 0.4; cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(X(b.x), Y(b.y), X(0.45), 0, 7); cx.fill(); });
   cx.globalAlpha = 1; cx.fillStyle = '#ffc83d'; cx.strokeStyle = '#12331f'; cx.lineWidth = X(0.2); cx.beginPath(); cx.arc(X(v.ball.x), Y(v.ball.y), X(0.72), 0, 7); cx.fill(); cx.stroke();
   if (live) {                               // time left runs along the exit line
-    cx.strokeStyle = '#fff'; cx.lineWidth = X(0.4); cx.beginPath(); cx.moveTo(X(S.W), Y(S.EXIT)); cx.lineTo(X(S.W * (1 - v.t / S.LIMIT)), Y(S.EXIT)); cx.stroke();
+    const [l, w] = lineX(); cx.strokeStyle = '#fff'; cx.lineWidth = X(0.4); cx.beginPath(); cx.moveTo(X(w), Y(sit.line)); cx.lineTo(X(w - (w - l) * Math.min(1, v.t / sit.limit)), Y(sit.line)); cx.stroke();
   }
 }
-let seed = 5;
-const demo = S.create('narrow', () => (seed = seed * 16807 % 2147483647) / 2147483647);
-for (let i = 0; i < 50; i++) S.step(demo, 1 / 60);
-
 function size() { const r = cv.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); scale = cv.width / S.W; }
 const ro = new ResizeObserver(size); ro.observe(cv);
 function frame(now) {
@@ -273,7 +343,7 @@ function frame(now) {
   if (mode === 'play') {
     acc += dt;
     while (acc >= 1 / 60 && mode === 'play') {
-      acc -= 1 / 60; control(); S.step(g, 1 / 60);
+      acc -= 1 / 60; control(); sit.step(g, 1 / 60);
       for (const e of g.events.splice(0)) { if (e === 'kick') thump(170, 0.09, 0.3); if (e === 'touch') thump(110, 0.06, 0.2); }
       if (g.phase !== 'play') finish();
     }
@@ -282,13 +352,14 @@ function frame(now) {
   draw(); requestAnimationFrame(frame);
 }
 function boot(d) {
+  choose(d && d.round && d.round.length ? d.sit || 'press' : best.sit);
   if (d && Array.isArray(d.round) && d.round.length) { round = d.round; order = d.order; if (round.length < TRIES) say('أكمل جولتك', `<p>لعبت ${round.length} من ${TRIES} محاولات.</p>`, 'المحاولة التالية'); }
   drawTries(); size(); requestAnimationFrame(t => { last = t; frame(t); });
 }
 const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => ({ round, order }));
+if (hot && hot.snapshot) hot.snapshot(() => ({ round, order, sit: key }));
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
-window.coachPro = { get game() { return g; }, get mode() { return mode; } };   // read by the browser check
+window.coachPro = { get game() { return g; }, get mode() { return mode; }, get sit() { return key; } };   // read by the browser check
 }
 </script>
 </body>
